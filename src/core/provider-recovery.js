@@ -2,13 +2,21 @@
 export class RecoveryLoop {
   constructor({tasks, state = {}, now = Date.now, save = async()=>{}, log = ()=>{}, intervalMs = 30000}) {
     Object.assign(this,{tasks,state,now,save,log,intervalMs});
-    this.stopped=false; this.running=null;
+    this.stopped=false; this.running=null; this.saveTail=Promise.resolve();
   }
   tick() {
     if(this.stopped)return Promise.resolve();
     if(this.running)return this.running;
     this.running=this.run().finally(()=>{this.running=null;});
     return this.running;
+  }
+  persist() {
+    // Snapshot at enqueue time and complete writes in order so an older state
+    // cannot replace the durable cooldown after another recovery starts.
+    const snapshot=structuredClone(this.state);
+    const write=this.saveTail.then(()=>this.save(snapshot));
+    this.saveTail=write.catch(()=>{}); // A failed write must not poison later attempts.
+    return write;
   }
   async run() {
     await Promise.all(this.tasks.map(async task=>{
@@ -29,7 +37,7 @@ export class RecoveryLoop {
           s.nextAttemptAt=now+Math.min(1800000,120000*2**(s.attempts-1));
           s.lastAttemptAt=now;s.lastAction=result.action;s.actionResult='pending';
           // Persist cooldown BEFORE a side effect so a bridge restart cannot loop.
-          try{await this.save(this.state);}catch{s.actionResult='state-write-failed';return;}
+          try{await this.persist();}catch{s.actionResult='state-write-failed';return;}
           if(this.stopped)return;
           try{await task.recover(result);s.actionResult='completed';}
           catch{s.actionResult='failed';}
@@ -39,7 +47,7 @@ export class RecoveryLoop {
       }
       if(previous && previous!==s.status)this.log(task.id,s.status,s.reason);
     }));
-    await this.save(this.state);
+    await this.persist();
   }
   start() {
     if(this.timer || this.stopped)return;

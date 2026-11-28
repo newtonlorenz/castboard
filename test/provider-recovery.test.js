@@ -34,6 +34,27 @@ test('overlapping polls coalesce, shutdown prevents actions and state failure fa
  await assert.rejects(broken.tick());assert.equal(actions,0);
 });
 
+test('overlapping provider decisions serialize writes before each recovery action',async()=>{
+ const now=60000, durable={}, actions=[];
+ let activeWrites=0,peakWrites=0;
+ const tasks=['a','b'].map(id=>({id,probe:async()=>({healthy:false,action:'restart'}),recover:async()=>{
+  assert.equal(durable[id].nextAttemptAt,180000);
+  actions.push(id);
+ }}));
+ const loop=new RecoveryLoop({tasks,now:()=>now,state:{a:{failures:2,failureSince:0},b:{failures:2,failureSince:0}},save:async state=>{
+  const snapshot=structuredClone(state);
+  peakWrites=Math.max(peakWrites,++activeWrites);
+  await Promise.resolve();
+  Object.assign(durable,snapshot);
+  activeWrites--;
+ }});
+ await loop.tick();
+ assert.equal(peakWrites,1,'writes must not overlap');
+ assert.deepEqual(actions.sort(),['a','b']);
+ assert.equal(durable.a.nextAttemptAt,180000);
+ assert.equal(durable.b.nextAttemptAt,180000);
+});
+
 test('failed actions remain bounded and one failing provider cannot block another',async()=>{
  let now=60000,actions=0;
  const loop=new RecoveryLoop({now:()=>now,state:{a:{failures:3,failureSince:0}},tasks:[
