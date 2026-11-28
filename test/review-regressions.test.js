@@ -79,3 +79,21 @@ test('saving UTF-8 split across network chunks preserves the exact screen title'
   const saved = await (await request('/api/admin/design')).json();
   assert.equal(saved.design.screens.home.title, 'Café ☀️ 東京');
 });
+
+test('dashboard and text-widget assets remain available after server error handling changes', async t => {
+  const { request } = await fixture(t);
+  const page = await request('/');
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  const appAsset = html.match(/src="(\/app\.js\?v=[^"]+)"/)?.[1];
+  const styleAsset = html.match(/href="(\/styles\.css\?v=[^"]+)"/)?.[1];
+  assert.ok(appAsset);
+  assert.ok(styleAsset);
+  assert.match(await (await request(appAsset)).text(), /text-widget\.js/);
+  assert.equal((await request(styleAsset)).status, 200);
+
+  const module = await request('/text-widget.js');
+  assert.equal(module.status, 200);
+  assert.match(module.headers.get('Content-Type'), /javascript/);
+  assert.match(await module.text(), /export function formatPluginText\(/);
+});
