@@ -1,7 +1,7 @@
 {
   "name": "Dashboard Theme",
   "description": "Shared visual styles required by companion dashboard panels. It has no user-facing panel.",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "category": "Support",
   "settingsSchema": {
     "type": "object",

@@ -1623,6 +1623,20 @@
         .camera-alert-badge.vehicle { background: #facc15; }
         .camera-alert-badge.animal { background: #b5e6b3; }
 
+        .camera-alert-captured {
+            position: absolute;
+            left: 5px;
+            bottom: 6px;
+            padding: 2px 4px;
+            border-radius: 3px;
+            background: rgba(0, 0, 0, .85);
+            color: #fff;
+            font: 600 12px/1.2 sans-serif;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+            pointer-events: none;
+        }
+
         .camera-alert-open {
             position: absolute;
             right: 7px;
