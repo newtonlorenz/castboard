@@ -1484,7 +1484,7 @@
             z-index: 2;
             left: 9px;
             right: 9px;
-            bottom: 8px;
+            top: 8px;
             display: flex;
             align-items: center;
             justify-content: space-between;
@@ -1733,7 +1733,9 @@
         }
 
         .camera-detection-meta {
-            margin-top: 5px;
+            flex: none;
+            padding: 6px 12px;
+            text-align: center;
             color: var(--text-muted);
             font: 600 12px 'IBM Plex Mono', monospace;
             letter-spacing: 0.45px;
