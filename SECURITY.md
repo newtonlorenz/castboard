@@ -20,3 +20,9 @@ Castboard is a LAN application. Do not expose it directly to the public internet
 - The server sets restrictive browser security headers; broaden them only for a specific integration.
 
 Supported releases receive security fixes on the latest minor version.
+
+## Optional display pairing and connector handling
+
+See [the maker guide](docs/MAKER.md) for private display sessions, per-instance browser grants and local OAuth. Use a dedicated HTTPS origin. A paired browser receives its assigned display scope. Device keys grant device API access and must stay private. Pairing does not limit trusted server code or secure an exposed admin server.
+
+Account directories and observation caches contain sensitive plaintext. Keep them outside version control and public folders. Opt in only for non-sensitive snapshots. Catalog signatures are checked against the public key distributed with the checkout. Review key changes independently. Catalog mappings are data-only. The opt-in numeric WebAssembly worker has a restricted function interface. No such restriction applies to JavaScript packages or hardware adapters.

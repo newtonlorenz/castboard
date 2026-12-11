@@ -1,4 +1,8 @@
 #!/usr/bin/env node
+import {openCatalog} from './core/catalog.js';
+import {mapMetrics} from './core/recipes.js';
+import {browserSessions} from './core/browser-sessions.js';
+import {snapshots,pruneSnapshots} from './core/snapshots.js';
 import { requestNativeImage } from './core/embedded-images.js';
 import http from 'node:http';
 import fs from 'node:fs/promises';
@@ -112,6 +116,12 @@ export async function createApp(options = {}) {
   let screenTypesById = new Map(screenTypes.map(type => [type.id, type]));
   let byId = new Map();
   const reads = new Map();
+  const sessions = browserSessions();
+  const paired = runtimeEnv.CASTBOARD_PRIVATE_DISPLAYS === '1';
+  const prune = () => pruneSnapshots(context.configDir);
+  await prune();
+  const sweep = setInterval(prune,3600000);
+  sweep.unref();
   const screenRequests = Object.create(null);
   const clients = new Map();
   const deviceDiagnostics = new Map();
@@ -131,18 +141,30 @@ export async function createApp(options = {}) {
     if (entry.pending) return entry.pending;
     const cacheMs = runtimeConfig.plugins[id]?.cacheMs || 0;
     if (cacheMs && entry.expiresAt > Date.now()) return entry.value;
+    const settings = runtimeConfig.plugins[id];
+    const snapshot = request.url?.search ? null : snapshots(context.configDir,id,settings);
     entry.id = id;
     entry.attempt = Date.now();
-    entry.pending = Promise.resolve().then(() => plugin.getData(request)).then(value => {
+    entry.pending = Promise.resolve().then(() => plugin.getData(request)).then(async value => {
       validateSchema(value, plugin.dataSchema, `Plugin ${id} data`);
+      if (value?.stale === true && ['metrics','status-board'].includes(plugin.type)) {
+        entry.failure='stale observation';
+        return value;
+      }
       entry.success = Date.now();
       entry.failure = null;
       entry.value = value;
+      if (snapshot) await snapshot.save(value,entry.success).catch(()=>{entry.failure='cache write';});
       entry.expiresAt = Date.now() + cacheMs;
+      if (settings.maxAgeMs && value?.observedAt) entry.expiresAt=Math.min(entry.expiresAt,Date.parse(value.observedAt)+settings.maxAgeMs);
       return value;
-    }).catch(error => {
+    }).catch(async error => {
       entry.failure = /timeout|timed out/i.test(error?.message) ? 'timeout' : /401|403/.test(error?.message) ? 'authorization' : /429/.test(error?.message) ? 'quota' : 'provider or schema';
-      const ttl = runtimeConfig.plugins[id]?.staleMs;
+      const ttl = settings?.staleMs;
+      if (!entry.success && snapshot) {
+        const saved=await snapshot.read().catch(()=>null);
+        if (saved) { entry.success=saved.success; entry.value=saved.value; }
+      }
       if (['metrics','status-board'].includes(plugin.type) && Number.isSafeInteger(ttl) && ttl > 0 && ttl <= 86400000 && entry.success && Date.now()-entry.success <= ttl) {
         return {...entry.value, stale:true, lastSuccess:new Date(entry.success).toISOString()};
       }
@@ -156,7 +178,7 @@ export async function createApp(options = {}) {
   let plugins = await discoverPlugins({ pluginsDir: PLUGINS_DIR, config: loaded.config, context });
   byId = pluginMap(plugins);
   let disposed = false;
-  const dispose = async () => { if (disposed) return; disposed = true; reads.clear(); nativeScenes.dispose(); await disposePlugins(plugins); };
+  const dispose = async () => { if (disposed) return; disposed = true; clearInterval(sweep); reads.clear(); nativeScenes.dispose(); await disposePlugins(plugins); };
 
   let publicConfig = publicAppConfig(runtimeConfig, plugins, screenTypes);
 
@@ -210,6 +232,34 @@ export async function createApp(options = {}) {
       if (!isAllowedApplicationHost(req.headers.host, allowedHosts)) {
         return jsonResponse(res, 421, { error: { code: 'HOST_NOT_ALLOWED', message: 'Request host is not allowed' } });
       }
+      if (runtimeConfig.admin?.enabled!==false && req.method==='GET' && ['/admin/catalog','/admin/catalog.js'].includes(url.pathname)) {
+        return await sendFile(res,path.join(PUBLIC_DIR,url.pathname.endsWith('.js')?'catalog.js':'catalog.html'));
+      }
+      if (req.method==='GET' && url.pathname==='/api/admin/recipes') {
+        if (!authorizeAdmin(req,runtimeConfig)) return jsonResponse(res,403,{ok:false});
+        const key=await fs.readFile(path.join(ROOT,'catalog','publisher.pub'));
+        const signed=JSON.parse(await fs.readFile(path.join(ROOT,'catalog','signed.json'),'utf8'));
+        const entries=openCatalog(signed,key).map(entry=>({...entry,...mapMetrics(entry.recipe,entry.fixture)}));
+        return jsonResponse(res,200,{entries,installed:Object.keys(rawConfig.plugins),revision:configRevision(rawConfig)});
+      }
+      const viewer = paired && sessions.get(req,runtimeConfig);
+      if (paired && req.method==='GET' && ['/admin/pair','/admin/pair.js'].includes(url.pathname)) {
+        return await sendFile(res,path.join(PUBLIC_DIR,url.pathname.endsWith('.js')?'pair.js':'pair.html'));
+      }
+      if (paired && url.pathname==='/api/view-session' && req.method==='POST') {
+        if (!acceptsJson(req) || req.headers['sec-fetch-site']==='cross-site') return jsonResponse(res,403,{ok:false});
+        const body=await readBody(req);
+        if (body.logout) { sessions.end(req,res); return jsonResponse(res,200,{ok:true}); }
+        const screenPath=sessions.create(req,res,runtimeConfig,body.display,body.key);
+        return jsonResponse(res,200,{ok:true,path:screenPath});
+      }
+      if (paired && (['/api/runtime-config','/api/config','/api/client-status'].includes(url.pathname) || url.pathname.startsWith('/api/plugins/'))) {
+        if (!viewer) return jsonResponse(res,401,{error:{message:'Pair this browser at /admin/pair'}});
+        if (req.method==='GET' && ['/api/config','/api/runtime-config'].includes(url.pathname)) {
+          return jsonResponse(res,200,devicePublicConfig(runtimeConfig,publicConfig,viewer));
+        }
+      }
+      if (req.method==='GET' && url.pathname==='/api/admin/inspector' && authorizeAdmin(req,runtimeConfig)) return jsonResponse(res,200,publicConfig);
       if (req.method==='GET' && runtimeConfig.admin?.enabled!==false && ['/admin/inspector','/inspector.js'].includes(url.pathname)) {
         return await sendFile(res,path.join(PUBLIC_DIR,url.pathname.endsWith('.js')?'inspector.js':'inspector.html'));
       }
@@ -272,7 +322,7 @@ export async function createApp(options = {}) {
           return jsonResponse(res,200,{...payload(),...(changed.token?{connectionKey:changed.token}:{}),applied:true});
         } finally { pluginSaveInProgress=false; }
       }
-      const deviceMatch=url.pathname.match(/^\/api\/devices\/([a-z][a-z0-9-]{0,63})\/(config|bootstrap|scene|events|frame|touch|images\/[0-9]{1,2}|plugins\/([a-z][a-z0-9-]*)\/(data|action|stream))$/);
+      const deviceMatch=url.pathname.match(/^\/api\/devices\/([a-z][a-z0-9-]{0,63})\/(config|bootstrap|scene|events|frame|touch|ack|images\/[0-9]{1,2}|plugins\/([a-z][a-z0-9-]*)\/(data|action|stream))$/);
       if (deviceMatch) {
         const [,id,operation,pluginId]=deviceMatch;
         const device=authenticateDevice(runtimeConfig,id,req.headers.authorization);
@@ -288,15 +338,35 @@ export async function createApp(options = {}) {
           }
           catch{throw Object.assign(new Error('The display plugin could not read this input event'),{statusCode:422});}
         };
+        const delivered = revision => {
+          const status=deviceDiagnostics.get(id);
+          if (status) {status.revision=revision;status.renderedAt=new Date().toISOString();}
+        };
         const sendScene=async scene=>{
           const encoded=await encodeAdapterResult(adapter,'encodeScene',scene,adapterContext,{data:Buffer.from(JSON.stringify(scene)),contentType:'application/json; charset=utf-8'});
+          delivered(scene.sceneId);
           res.writeHead(200,{'Content-Type':encoded.contentType,'Content-Length':encoded.data.length,'Cache-Control':'no-store','X-Scene-Id':scene.sceneId});res.end(encoded.data);
         };
         const rate=deviceRequests.get(id) || {at:Date.now(),count:0};
         if (Date.now()-rate.at>60000) {rate.at=Date.now();rate.count=0;}
         deviceRequests.set(id,rate);
         if (++rate.count>600) return jsonResponse(res,429,{error:{message:'Display request limit exceeded. Retry in a minute.'}});
-        deviceDiagnostics.set(id,{lastSeenAt:new Date().toISOString(),remoteAddress:clientAddress(req),operation:operation.startsWith('plugins/')?'data':operation});
+        deviceDiagnostics.set(id,{...deviceDiagnostics.get(id),lastSeenAt:new Date().toISOString(),remoteAddress:clientAddress(req),operation:operation.startsWith('plugins/')?'data':operation});
+        const applied=req.headers['x-castboard-applied'];
+        const current=deviceDiagnostics.get(id);
+        if (applied && applied===current.revision) {
+          current.acknowledgedAt=new Date().toISOString();
+          current.acknowledgedRevision=applied;
+        }
+        if (req.method==='POST' && operation==='ack') {
+          if (!acceptsJson(req)) return jsonResponse(res,415,{ok:false});
+          const {revision}=await readBody(req);
+          const status=deviceDiagnostics.get(id);
+          if (!revision || revision!==status.revision) return jsonResponse(res,409,{ok:false});
+          status.acknowledgedAt=new Date().toISOString();
+          status.acknowledgedRevision=revision;
+          return jsonResponse(res,200,{ok:true});
+        }
         if (req.method==='GET' && operation==='config') {
           let configuration={};
           if(adapter.hooks.configure){try{configuration=await adapter.hooks.configure(adapterContext);}catch{throw Object.assign(new Error('The display plugin could not prepare its settings'),{statusCode:502});}}
@@ -339,6 +409,7 @@ export async function createApp(options = {}) {
           res.setHeader('X-Frame-Format',device.format);
           if (!event && req.headers['if-none-match']===`"${etag}"`) {res.writeHead(304);res.end();return;}
           const encoded=await encodeAdapterResult(adapter,'encodeFrame',{data:buffer,format:frame.headers.get('x-frame-format'),width:device.width,height:device.height,frameId},adapterContext,{data:buffer,contentType:device.format==='jpeg'?'image/jpeg':'application/octet-stream'});
+          delivered(frameId);
           res.writeHead(200,{'Content-Type':encoded.contentType,'Content-Length':encoded.data.length});res.end(encoded.data);return;
         }
         if (operation.startsWith('plugins/')) {
@@ -364,6 +435,7 @@ export async function createApp(options = {}) {
         if (!acceptsJson(req)) return jsonResponse(res,415,{error:{code:'CONTENT_TYPE',message:'Status requires JSON'}});
         const body=await readBody(req);
         if(!Object.hasOwn(runtimeConfig.screens,body.screenId) || !Array.isArray(body.panels) || body.panels.length>100 || body.panels.some(panel => !panel || typeof panel !== 'object' || typeof panel.id !== 'string')) return jsonResponse(res,422,{error:{code:'INVALID_STATUS',message:'Invalid screen status'}});
+        if (paired && !deviceScope(runtimeConfig,viewer).screens.has(body.screenId)) return jsonResponse(res,403,{ok:false});
         const remoteAddress=clientAddress(req);
         const key=`${remoteAddress}:${body.screenId}`;
         if(clients.size>=128&&!clients.has(key))clients.delete(clients.keys().next().value);
@@ -528,6 +600,10 @@ export async function createApp(options = {}) {
       const apiMatch = url.pathname.match(/^\/api\/plugins\/([a-z][a-z0-9-]*)\/(data|action|stream)$/);
       if (apiMatch) {
         const [, id, operation] = apiMatch;
+        if (!deviceMatch && paired && (!viewer || !deviceScope(runtimeConfig,viewer).plugins.has(id) ||
+            (operation==='action' && (!viewer.touch || !viewer.allowActions)))) {
+          return jsonResponse(res,403,{error:{message:'Not assigned to this display'}});
+        }
         const grants = runtimeConfig.plugins[id]?.browserGrants;
         if (!deviceMatch && grants && !grants.includes(operation)) {
           return jsonResponse(res,403,{error:{message:'This operation is disabled on browser displays'}});
@@ -596,6 +672,10 @@ export async function createApp(options = {}) {
       const screenPaths = new Set(Object.values(publicConfig.screens).map(screen => screen.path));
       if (req.method === 'GET' && (url.pathname === '/' || screenPaths.has(url.pathname))) {
         const screen = Object.entries(publicConfig.screens).find(([,screen])=>screen.path===url.pathname)?.[0] || publicConfig.defaultScreen;
+        if (paired && !viewer) return await sendFile(res,path.join(PUBLIC_DIR,'pair.html'));
+        if (paired && !deviceScope(runtimeConfig,viewer).screens.has(screen)) {
+          res.writeHead(302,{Location:runtimeConfig.screens[viewer.screenId].path});return res.end();
+        }
         const entry=screenRequests[screen] ||= {count:0}; entry.count += 1; entry.lastRequestAt=new Date().toISOString(); entry.remoteAddress=clientAddress(req);
         return await sendFile(res, path.join(PUBLIC_DIR, 'index.html'));
       }
@@ -605,7 +685,7 @@ export async function createApp(options = {}) {
       if (req.method === 'GET' && url.pathname === '/assets/castboard-logo.png') return await sendFile(res, path.join(PUBLIC_DIR, 'assets', 'castboard-logo.png'), true);
       if (req.method === 'GET' && url.pathname === '/assets/castboard-logo.svg') return await sendFile(res, path.join(PUBLIC_DIR, 'assets', 'castboard-logo.svg'), true);
       // Trusted extension handlers cannot intercept core administration/code.
-      for (const plugin of plugins) if (plugin.handleRequest && await plugin.handleRequest(req, res, { url })) return;
+      if (!paired) for (const plugin of plugins) if (plugin.handleRequest && await plugin.handleRequest(req, res, { url })) return;
       return jsonResponse(res, 404, { error: { code: 'NOT_FOUND', message: 'Route not found' } });
     } catch (error) {
       context.logger.error(`[${req.method}] ${url?.pathname || req.url || '/'}:`, error.message);

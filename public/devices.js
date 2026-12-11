@@ -99,7 +99,7 @@ async function remove(id) {
 $('#device-form').onsubmit=async event=>{
   event.preventDefault();const id=editing||$('#device-id').value.trim();
   const device={adapter:$('#device-adapter').value,options:adapterValues,name:$('#device-name').value.trim(),screenId:$('#device-screen').value,mode:$('#device-mode').value,width:Number($('#device-width').value),height:Number($('#device-height').value),refreshMs:Number($('#device-refresh').value)*1000,format:$('#device-format').value,touch:$('#device-touch').checked,allowActions:$('#device-actions').checked,enabled:$('#device-enabled').checked};
-  if (!confirmAssignment(device.mode,device.screenId)) return;
+
   try {const payload=await change({action:editing?'update':'create',id,device});if(!payload)return;$('#device-dialog').close();if(payload.connectionKey)showKey(payload,id);else toast('Display saved');}
   catch(error){$('#device-form-error').textContent=error.message;}
 };
@@ -121,6 +121,7 @@ function configureAdapter(reset, saved = {}) {
   for(const [key,field] of Object.entries(adapter.optionSchema?.properties || {}))if(adapterValues[key]===undefined && field.default!==undefined)adapterValues[key]=structuredClone(field.default);
   schemaFields($('#device-adapter-options'),adapter.optionSchema,adapterValues,(key,value)=>{if(value===undefined)delete adapterValues[key];else adapterValues[key]=value;});
   $('#device-adapter-description').textContent=adapter.description || '';
+  previewCompatibility();
   $('#device-format').disabled=$('#device-mode').value==='native';
 }
 function renderAdapters() {
@@ -154,7 +155,8 @@ $('#download-adapter-example').onclick=async()=>{
     link.href=url;link.download='castboard-monochrome-example.zip';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   } catch(error){$('#adapter-status').textContent=error.message;}
 };
-$('#device-mode').onchange=()=>{$('#device-format').disabled=$('#device-mode').value==='native';};
+$('#device-screen').onchange=previewCompatibility;
+$('#device-mode').onchange=()=>{previewCompatibility();$('#device-format').disabled=$('#device-mode').value==='native';};
 $('#device-name').addEventListener('input',()=>{if(!editing && !$('#device-id').matches(':focus'))$('#device-id').value=$('#device-name').value.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^[^a-z]+|^-+|-+$/g,'').slice(0,64);});
 document.querySelectorAll('[data-close]').forEach(button=>button.onclick=()=>button.closest('dialog').close());
 $('#key-dialog').addEventListener('close',()=>{$('#device-connection').value='';});
@@ -214,16 +216,23 @@ async function sendDashboard(id,reset) {
   } catch(error){feedback.textContent=error.message;feedback.classList.add('failed');}
   finally {busy=false;unlock();}
 }
-function confirmAssignment(mode, screenId) {
+function assignmentIssues(mode, screenId) {
   const screen = report.screens.find(item=>item.id===screenId);
   const issues = mode==='native' ? screen?.nativeIssues : report.rendererConfigured ? [] : ['Image renderer is missing'];
-  return !issues?.length || confirm(issues.join('\n')+'\nAssign anyway?');
+  return issues || [];
+}
+function previewCompatibility() {
+  const hint=$('#compatibility-hint');
+  const issues=assignmentIssues($('#device-mode').value,$('#device-screen').value);
+  hint.textContent=issues.join(' · ') || 'No known compatibility issues';
+  hint.classList.toggle('field-error',issues.length>0);
 }
 async function assignDashboard(id) {
   if(busy)return;
   const select=[...$('#device-list').querySelectorAll('[data-device-dashboard]')].find(select=>select.dataset.deviceDashboard===id);
   const device = report.devices.find(item=>item.id===id);
-  if (!confirmAssignment(device.mode, select.value)) return;
+  const issues=assignmentIssues(device.mode,select.value);
+  if (issues.length && !await confirm('Check compatibility',issues.join(' · '),'Assign anyway')) return;
   try {const result=await change({action:'update',id,device:{screenId:select.value}});
     if(result)toast('Dashboard assigned. The receiver will load it on its next update.');
   } catch(error){toast(error.message);}

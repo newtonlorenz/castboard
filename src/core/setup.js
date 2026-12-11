@@ -131,7 +131,9 @@ export async function testPluginConnection(plugins, pluginId) {
     const value = await plugin.getData();
     try { validateSchema(value, plugin.dataSchema, 'Provider output'); }
     catch { return { ok:false, pluginId, latencyMs: Date.now()-started, message:'Provider responded but its output does not match the data schema.' }; }
-    return { ok: true, pluginId, latencyMs: Date.now() - started, message: 'Provider responded successfully.' };
+    if (value?.stale===true) return {ok:false,pluginId,latencyMs:Date.now()-started,message:'Source responded with stale data. Check updatedAt and the producer.'};
+    const count=plugin.contract==='metrics@1'?value?.metrics?.length:plugin.contract==='status@1'?value?.items?.length:null;
+    return { ok: true, pluginId, latencyMs: Date.now() - started, message: 'Provider responded successfully.'+(Number.isInteger(count)?' '+count+' normalized records.':'') };
   } catch (error) {
     return { ok: false, pluginId, latencyMs: Date.now() - started, message: error.code === 'ENOENT' ? 'Required executable is not installed.' : String(error.message || 'Provider failed').slice(0, 200) };
   }

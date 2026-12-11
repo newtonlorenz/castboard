@@ -167,6 +167,28 @@
         "default": 0,
         "description": "0 fits the panel height. Automatic pages also work on screens without touch.",
         "group": "Display"
+      },
+      "persistLastGood": {
+        "type": "boolean",
+        "title": "Store successful reads locally across restarts (requires staleMs)",
+        "group": "Data source",
+        "default": false,
+        "advanced": true
+      },
+      "maxAgeMs": {
+        "type": "integer",
+        "title": "Maximum age of updatedAt in ms (0 disables)",
+        "group": "Data source",
+        "minimum": 0,
+        "maximum": 86400000,
+        "advanced": true,
+        "default": 0,
+        "showWhen": {
+          "provider": [
+            "http-json",
+            "file-json"
+          ]
+        }
       }
     }
   },

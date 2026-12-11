@@ -6,9 +6,11 @@ export function mapMetrics(recipe, payload) {
       Object.keys(recipe).some(key=>!['version','contract','fields'].includes(key))) {
     throw new Error('Expected metrics@1 recipe version 1.x.x with 1–12 fields');
   }
-  const metrics = fields.map(({path,label,unit=''}) => {
+  const metrics = fields.map(field => {
+    if (!field || Object.keys(field).some(k=>!['path','label','unit'].includes(k))) throw new Error('Unsupported mapping property');
+    const {path,label,unit=''}=field;
     if (typeof path !== 'string' || path.length > 160 || !/^[\w-]+(?:\.[\w-]+)*$/.test(path) ||
-        typeof label !== 'string' || !label.trim() || label.length>100 || typeof unit !== 'string' || unit.length>30) {
+        [label,unit].some(s=>typeof s==='string' && s.includes('${')) || typeof label !== 'string' || !label.trim() || label.length>100 || typeof unit !== 'string' || unit.length>30) {
       throw new Error('Invalid metric path, label or unit');
     }
     let value = payload;

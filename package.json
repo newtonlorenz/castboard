@@ -21,7 +21,11 @@
     "create-connector": "node scripts/maker.mjs create-connector",
     "check-connector": "node scripts/maker.mjs check-connector",
     "preview": "node scripts/maker.mjs preview",
-    "refresh-connector": "node scripts/maker.mjs refresh-connector"
+    "refresh-connector": "node scripts/maker.mjs refresh-connector",
+    "account": "node scripts/account.mjs",
+    "chime": "node scripts/chime.mjs",
+    "catalog": "node scripts/catalog.mjs",
+    "simulate": "node scripts/maker.mjs simulate"
   },
   "keywords": [
     "dashboard",

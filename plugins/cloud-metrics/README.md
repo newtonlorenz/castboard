@@ -14,7 +14,7 @@ Start with **Sample data** to try the layout without an external service. See th
 
 This is a source package. Select it through a display plugin’s **Shared sources**; it does not appear as a panel by itself. Use **Test connection** when the package exposes data. An upstream failure is reported to the consuming panel, which retries on its own cadence.
 
-In Studio select a Metrics panel and choose this copy as its source. Use separate credentials for each provider. See [the maker guide](../../docs/MAKER.md).
+Choose a Metrics panel in Studio and select this source. For local OAuth, dedicated event subscriptions and permissions see [the maker guide](../../docs/MAKER.md).
 
 ## Connection settings
 
@@ -29,6 +29,7 @@ In Studio select a Metrics panel and choose this copy as its source. Use separat
 | spotify-state read-only OAuth access token | `spotifyToken` | string | — |  |
 | Name in admin | `displayName` | string; up to 100 characters | — |  |
 | Authorized SDM event JSON file | `path` | string | — |  |
+| Use the local OAuth account | `managedOAuth` | boolean | false |  |
 
 ## Privacy and maintenance
 

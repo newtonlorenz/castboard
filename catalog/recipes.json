@@ -1,0 +1,215 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "room-temperature",
+      "title": "Room temperature",
+      "permission": "fixture-only",
+      "recipe": {
+        "version": "1.0.0",
+        "contract": "metrics@1",
+        "fields": [
+          {
+            "path": "room.temperature",
+            "label": "Room temperature",
+            "unit": "°C"
+          }
+        ]
+      },
+      "fixture": {
+        "room": {
+          "temperature": 21.5
+        }
+      }
+    },
+    {
+      "id": "solar",
+      "title": "Solar output",
+      "permission": "fixture-only",
+      "recipe": {
+        "version": "1.0.0",
+        "contract": "metrics@1",
+        "fields": [
+          {
+            "path": "solar.power",
+            "label": "Solar output",
+            "unit": "W"
+          }
+        ]
+      },
+      "fixture": {
+        "solar": {
+          "power": 1530
+        }
+      }
+    },
+    {
+      "id": "air",
+      "title": "Indoor air",
+      "permission": "fixture-only",
+      "recipe": {
+        "version": "1.0.0",
+        "contract": "metrics@1",
+        "fields": [
+          {
+            "path": "air.co2",
+            "label": "Indoor air",
+            "unit": "ppm"
+          }
+        ]
+      },
+      "fixture": {
+        "air": {
+          "co2": 600
+        }
+      }
+    },
+    {
+      "id": "queue",
+      "title": "Workshop queue",
+      "permission": "fixture-only",
+      "recipe": {
+        "version": "1.0.0",
+        "contract": "metrics@1",
+        "fields": [
+          {
+            "path": "jobs.waiting",
+            "label": "Workshop queue",
+            "unit": "jobs"
+          }
+        ]
+      },
+      "fixture": {
+        "jobs": {
+          "waiting": 0
+        }
+      }
+    },
+    {
+      "id": "rain",
+      "title": "Rain forecast",
+      "permission": "fixture-only",
+      "recipe": {
+        "version": "1.0.0",
+        "contract": "metrics@1",
+        "fields": [
+          {
+            "path": "forecast.rain",
+            "label": "Rain forecast",
+            "unit": "mm"
+          }
+        ]
+      },
+      "fixture": {
+        "forecast": {
+          "rain": 3.2
+        }
+      }
+    },
+    {
+      "id": "battery",
+      "title": "Sensor battery",
+      "permission": "fixture-only",
+      "recipe": {
+        "version": "1.0.0",
+        "contract": "metrics@1",
+        "fields": [
+          {
+            "path": "sensor.battery",
+            "label": "Sensor battery",
+            "unit": "%"
+          }
+        ]
+      },
+      "fixture": {
+        "sensor": {
+          "battery": 82
+        }
+      }
+    },
+    {
+      "id": "youtube",
+      "title": "YouTube public channel export",
+      "permission": "fixture-only",
+      "recipe": {
+        "version": "1.0.0",
+        "contract": "metrics@1",
+        "fields": [
+          {
+            "path": "statistics.views",
+            "label": "YouTube public channel export",
+            "unit": "views"
+          }
+        ]
+      },
+      "fixture": {
+        "statistics": {
+          "views": 1542
+        }
+      }
+    },
+    {
+      "id": "ga4",
+      "title": "Google Analytics aggregate export",
+      "permission": "fixture-only",
+      "recipe": {
+        "version": "1.0.0",
+        "contract": "metrics@1",
+        "fields": [
+          {
+            "path": "report.activeUsers",
+            "label": "Google Analytics aggregate export",
+            "unit": "people"
+          }
+        ]
+      },
+      "fixture": {
+        "report": {
+          "activeUsers": 326
+        }
+      }
+    },
+    {
+      "id": "spotify",
+      "title": "Spotify state export",
+      "permission": "fixture-only",
+      "recipe": {
+        "version": "1.0.0",
+        "contract": "metrics@1",
+        "fields": [
+          {
+            "path": "player.active",
+            "label": "Spotify state export",
+            "unit": "1 yes / 0 no"
+          }
+        ]
+      },
+      "fixture": {
+        "player": {
+          "active": 1
+        }
+      }
+    },
+    {
+      "id": "nest",
+      "title": "Nest press count export",
+      "permission": "fixture-only",
+      "recipe": {
+        "version": "1.0.0",
+        "contract": "metrics@1",
+        "fields": [
+          {
+            "path": "door.presses",
+            "label": "Nest press count export",
+            "unit": "presses"
+          }
+        ]
+      },
+      "fixture": {
+        "door": {
+          "presses": 2
+        }
+      }
+    }
+  ]
+}

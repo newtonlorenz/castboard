@@ -10,7 +10,7 @@ import {createApp} from '../src/server.js';
 
 const root = fileURLToPath(new URL('../',import.meta.url));
 const reference = path.join(root,'examples/connectors/room-temperature');
-const [command, folder, input] = process.argv.slice(2);
+const [command, folder, input, transformFile] = process.argv.slice(2);
 const directory = path.resolve(folder || reference);
 const read = async file => JSON.parse(await readTextFile(file));
 
@@ -20,7 +20,18 @@ if (command === 'create-connector') {
   for (const name of ['recipe.json','fixture.json']) await fs.copyFile(path.join(reference,name),path.join(directory,name),fs.constants.COPYFILE_EXCL);
   console.log('Edit recipe.json and fixture.json in',directory);
 } else {
-  const data = mapMetrics(await read(path.join(directory,'recipe.json')),await read(input || path.join(directory,'fixture.json')));
+  const recipe = await read(path.join(directory,'recipe.json'));
+  const data = mapMetrics(recipe,await read(input || path.join(directory,'fixture.json')));
+  if (transformFile) {
+    const {transform}=await import('../src/core/transform.js');
+    const file=await fs.open(transformFile);
+    const bytes=Buffer.alloc(32769);
+    try {
+      const {bytesRead}=await file.read(bytes);
+      const values=await transform(bytes.subarray(0,bytesRead),data.metrics.map(row=>row.value));
+      values.forEach((value,i)=>{data.metrics[i].value=value;});
+    } finally {await file.close();}
+  }
   if (command === 'check-connector') console.log(JSON.stringify(data,null,2));
   else if (command === 'refresh-connector') {
     if (!folder || !input) throw new Error('Supply a recipe directory and input JSON file');
@@ -28,13 +39,16 @@ if (command === 'create-connector') {
     if (path.resolve(input) === target) throw new Error('Choose a separate input file');
     await writeConfigAtomic(target,{...data,updatedAt:new Date().toISOString()});
     console.log('Select Metrics → Local file (JSON) and use',target);
-  } else if (command === 'demo' || command === 'preview') {
+  } else if (['demo','preview','simulate'].includes(command)) {
     const temp = await fs.mkdtemp(path.join(os.tmpdir(),'castboard-preview-'));
     const configPath = path.join(temp,'castboard.config.json');
     const config = await read(path.join(root,'examples/ambient/castboard.config.json'));
-    config.plugins.readings = {type:'metrics',provider:'inline',metrics:data.metrics,enabled:true};
+    const live = command==='demo' && input && !transformFile;
+    config.plugins.readings = live
+      ? {type:'metrics',provider:'file-json',path:path.resolve(input),recipe,enabled:true,refreshSeconds:15}
+      : {type:'metrics',provider:'inline',metrics:data.metrics,enabled:true,refreshSeconds:15};
     for (const [id,width,height] of [['office',1920,1080],['kitchen',1024,600],['small',320,240],['paper',400,300]]) {
-      const panels = [{id:'sensor',plugin:'readings',position:{column:1,row:1,width:1,height:1},options:{title:'Room',autoRotate:false}}];
+      const panels = [{id:'sensor',plugin:'readings',position:{column:1,row:1,width:1,height:1},options:{title:'Room',autoRotate:false,refreshSeconds:15}}];
       if (id==='office'||id==='kitchen') panels.push({id:'time',plugin:'ambient-clock',position:{column:id==='office'?2:1,row:id==='office'?1:2,width:1,height:1}});
       config.screens[id]={title:id,path:'/screens/'+id,type:'grid',viewport:{width,height},layout:{columns:id==='office'?2:1,rows:id==='kitchen'?2:1,padding:2,gap:2},panels};
     }
@@ -46,14 +60,20 @@ if (command === 'create-connector') {
     const scene = await scenes.scene('preview',{screenId:'small',width:320,height:240,refreshMs:30000,touch:false});
     console.log('Native 320 × 240',JSON.stringify(scene.panels));
     scenes.dispose();
-    if (command==='preview') {
+    if (command==='simulate') {
+      const {simulate}=await import('../services/frame-renderer/simulate.js');
+      await simulate(app,path.join(temp,'renders'),scene);
+      console.log('Simulator output',path.join(temp,'renders'));
+    }
+    if (command!=='demo') {
       await app.dispose();
       await fs.unlink(configPath);
-      await fs.rmdir(temp);
+      if (command==='preview') await fs.rmdir(temp);
     }
     else {
       app.server.listen(0,'127.0.0.1',()=>{
         const base = 'http://127.0.0.1:'+app.server.address().port;
+        if (live) console.log('Reading JSON every 15 seconds from',path.resolve(input));
         console.log('Gallery',base,'\nEdit readings in',base+'/admin/plugins?plugin=readings');
         for (const id of ['office','kitchen','small','paper']) console.log(id,base+'/screens/'+id);
         console.log('Save a copy of this temporary config to keep edits:',configPath);

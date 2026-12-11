@@ -1,13 +1,16 @@
 import {fetchJson,readJsonSource} from '../../src/core/providers.js';
 
+import {account} from '../../src/core/oauth.js';
+
 const providers = ['demo','youtube','ga4','spotify-state','nest-chime'];
 export function createPlugin({config, context}) {
   const {provider='demo',apiKey,channelId,propertyId} = config;
+  const managed = config.managedOAuth===true && ['ga4','spotify-state'].includes(provider);
   const accessToken = provider==='ga4' ? config.analyticsToken : config.spotifyToken;
   if (!providers.includes(provider)) throw new Error('Unsupported metrics provider');
   if (provider==='youtube' && (!apiKey || !/^[\w-]{1,64}$/.test(channelId||''))) throw new Error('Supply a YouTube channel ID and API key');
   if (provider==='ga4' && !/^\d+$/.test(propertyId||'')) throw new Error('Supply a numeric GA4 property ID');
-  if (['spotify-state','ga4'].includes(provider) && !accessToken) throw new Error('Supply a read-only OAuth access token');
+  if (['spotify-state','ga4'].includes(provider) && !managed && !accessToken) throw new Error('Supply a read-only OAuth access token');
   if (provider==='nest-chime' && !config.path) throw new Error('Supply an authorized SDM event file');
   const metric = (label,value,unit='')=>({label,value,unit,warningAbove:null,warningBelow:null,detail:''});
   const count = value=>{
@@ -19,7 +22,8 @@ export function createPlugin({config, context}) {
     dataSchema:{type:'object',required:['metrics'],properties:{metrics:{type:'array',items:{type:'object',required:['label','value']}}}},
     async getData(){
       const metrics=[];
-      const auth = {Authorization:'Bearer '+accessToken};
+      const token = managed ? await account(provider==='ga4'?'ga4':'spotify').access() : accessToken;
+      const auth = {Authorization:'Bearer '+token};
       if (provider==='youtube') {
         const result = await fetchJson('https://www.googleapis.com/youtube/v3/channels?part=statistics&id='+encodeURIComponent(channelId),
           {redirect:'error',headers:{'X-Goog-Api-Key':apiKey}});

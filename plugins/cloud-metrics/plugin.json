@@ -102,8 +102,20 @@
         },
         "sensitive": true,
         "group": "Data source"
+      },
+      "managedOAuth": {
+        "type": "boolean",
+        "title": "Use the local OAuth account",
+        "group": "Credentials",
+        "default": false,
+        "showWhen": {
+          "provider": [
+            "ga4",
+            "spotify-state"
+          ]
+        }
       }
     }
   },
-  "displayNotes": "In Studio select a Metrics panel and choose this copy as its source. Use separate credentials for each provider. See [the maker guide](../../docs/MAKER.md)."
+  "displayNotes": "Choose a Metrics panel in Studio and select this source. For local OAuth, dedicated event subscriptions and permissions see [the maker guide](../../docs/MAKER.md)."
 }
