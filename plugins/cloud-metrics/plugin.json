@@ -1,0 +1,121 @@
+{
+  "name": "Cloud metrics",
+  "description": "Show YouTube channel statistics, Google Analytics 4 active users, Spotify playback state or a Nest doorbell press time from an authorized local event file.",
+  "category": "Data connectors",
+  "license": "MIT",
+  "version": "1.0.0",
+  "contract": "metrics@1",
+  "defaultConfig": {
+    "provider": "demo",
+    "cacheMs": 300000
+  },
+  "settingsSchema": {
+    "type": "object",
+    "properties": {
+      "provider": {
+        "title": "Source",
+        "type": "string",
+        "enum": [
+          "demo",
+          "youtube",
+          "ga4",
+          "spotify-state",
+          "nest-chime"
+        ],
+        "default": "demo",
+        "group": "Data source"
+      },
+      "channelId": {
+        "title": "Public YouTube channel ID",
+        "type": "string",
+        "showWhen": {
+          "provider": [
+            "youtube"
+          ]
+        },
+        "group": "Data source"
+      },
+      "apiKey": {
+        "title": "YouTube Data API key",
+        "type": "string",
+        "sensitive": true,
+        "showWhen": {
+          "provider": [
+            "youtube"
+          ]
+        },
+        "group": "Credentials"
+      },
+      "propertyId": {
+        "title": "Google Analytics property ID",
+        "type": "string",
+        "showWhen": {
+          "provider": [
+            "ga4"
+          ]
+        },
+        "group": "Data source"
+      },
+      "cacheMs": {
+        "title": "Cache in milliseconds",
+        "type": "integer",
+        "minimum": 15000,
+        "maximum": 86400000,
+        "default": 300000,
+        "group": "Data source"
+      },
+      "analyticsToken": {
+        "title": "ga4 read-only OAuth access token",
+        "type": "string",
+        "sensitive": true,
+        "showWhen": {
+          "provider": [
+            "ga4"
+          ]
+        },
+        "group": "Credentials"
+      },
+      "spotifyToken": {
+        "title": "spotify-state read-only OAuth access token",
+        "type": "string",
+        "sensitive": true,
+        "showWhen": {
+          "provider": [
+            "spotify-state"
+          ]
+        },
+        "group": "Credentials"
+      },
+      "displayName": {
+        "type": "string",
+        "title": "Name in admin",
+        "maxLength": 100,
+        "group": "General"
+      },
+      "path": {
+        "type": "string",
+        "title": "Authorized SDM event JSON file",
+        "showWhen": {
+          "provider": [
+            "nest-chime"
+          ]
+        },
+        "sensitive": true,
+        "group": "Data source"
+      },
+      "managedOAuth": {
+        "type": "boolean",
+        "title": "Use the local OAuth account",
+        "group": "Credentials",
+        "default": false,
+        "showWhen": {
+          "provider": [
+            "ga4",
+            "spotify-state"
+          ]
+        }
+      }
+    }
+  },
+  "displayNotes": "Choose a Metrics panel in Studio and select this source. For local OAuth, dedicated event subscriptions and permissions see [the maker guide](../../docs/MAKER.md)."
+}

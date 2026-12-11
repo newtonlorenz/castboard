@@ -38,6 +38,8 @@ class CastboardReceiver {
   struct DrawnImage { NativeImage value; castboard_lvgl::Image descriptor{}; lv_obj_t* object=nullptr; lv_obj_t* slot=nullptr; };
   struct Result { uint8_t* bytes=nullptr; size_t length=0; bool native=false; bool input=false; int width=0; int height=0; String revision; String error; String format; std::vector<NativeImage> images; };
   Settings settings_;
+  struct Receipt { char revision[40]; };
+  QueueHandle_t receipts_=nullptr;
   QueueHandle_t events_=nullptr, results_=nullptr;
   TaskHandle_t task_=nullptr;
   lv_obj_t* parent_=nullptr;

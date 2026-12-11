@@ -32,3 +32,4 @@ receivers/**/secrets.h
 receivers/**/board_port.h
 examples/embedded/data/
 receivers/**/build/
+.castboard-cache/

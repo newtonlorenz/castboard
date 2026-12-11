@@ -22,6 +22,7 @@ Missing readings appear as unknown, and zero is a real value. Optional per-readi
 
 | Setting | Key | Accepted values | Default | Notes |
 | --- | --- | --- | --- | --- |
+| Reuse last successful read on failure (ms) | `staleMs` | integer; min 0; max 86400000 | 0 |  |
 | Name in admin | `displayName` | string; up to 100 characters | — |  |
 | Content source | `provider` | Sample data, Enter here, Web endpoint (JSON), Local file (JSON) | demo |  |
 | JSON source URL | `url` | string | — |  |
@@ -36,6 +37,9 @@ Missing readings appear as unknown, and zero is a real value. Optional per-readi
 | Show page controls | `showControls` | boolean | true |  |
 | Items per page | `pageSize` | integer; min 0; max 30 | 0 | 0 fits the panel height. Automatic pages also work on screens without touch. |
 | Decimal places | `precision` | integer; min 0; max 4 | 1 |  |
+| Store successful reads locally across restarts (requires staleMs) | `persistLastGood` | boolean | false |  |
+| JSON mapping recipe | `recipe` | object | — | Leave empty for canonical metrics JSON. Use a metrics@1 recipe for nested fields. |
+| Maximum age of updatedAt in ms (0 disables) | `maxAgeMs` | integer; min 0; max 86400000 | 0 |  |
 
 ## Panel overrides
 

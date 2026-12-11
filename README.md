@@ -45,6 +45,12 @@ Most smart-display dashboards make you choose between a polished but rigid produ
 | **Privacy** | Provider credentials and receiver details stay server-side |
 | **Runtime** | Node.js, zero production packages, no build step |
 
+## Try your first connector
+
+With Node.js 22+ run `npm run demo` from the checkout. Open the printed loopback links, edit **readings** in Plugins, save and watch the same sample on Office, Kitchen and Small. The temporary gallery leaves your usual configuration alone. See the [maker guide](docs/MAKER.md) for offline fixtures, native previews, permissions and cloud sources.
+
+**Plugins → Recipes** lets you inspect ten signed data mappings and add a sample without running third-party JavaScript. [Browse the recipe source](catalog/recipes.json) or try `npm run catalog -- list`. The optional [account and display guide](docs/MAKER.md) covers OAuth, paired browsers, offline retention and hardware previews.
+
 ## See it in 60 seconds
 
 You need Git and Node.js 22 or newer:
@@ -82,7 +88,7 @@ with validation before saving and the project guides available directly to AI.
 Start Castboard, then connect `node /absolute/path/to/castboard/src/mcp.js` in your
 MCP client. See the guide for Codex setup, all tools and credential handling.
 
-Use **Plugins** to browse 42 bundled packages, install independent copies, configure providers and protected credentials, connect sources, test data and see screen usage. Changes apply when you save. Every bundled plugin includes editable settings, display options where relevant, documentation and MIT licence metadata. Library also discovers trusted packages installed locally; it does not download code from a hosted marketplace.
+Use **Plugins** to browse bundled packages, install independent copies, configure providers and protected credentials, connect sources, test data and see screen usage. Changes apply when you save. Every bundled plugin includes editable settings, display options where relevant, documentation and MIT licence metadata. Library also discovers trusted packages installed locally; it does not download code from a hosted marketplace.
 
 The Ambient collection includes eleven richer displays with independent sources and shared styling. Try its [demo configuration](examples/ambient/castboard.config.json), or see [plugin setup and sharing](docs/PLUGINS.md) and the [integration ownership model](docs/INTEGRATION-ARCHITECTURE.md).
 
@@ -234,7 +240,7 @@ Sonos remains available separately:
 
 Google Cast delivery uses [`catt`](https://github.com/skorokithakis/catt). Install it first with `pipx install catt`, then use `/setup` to discover receiver names. URL and webhook targets require no additional software.
 
-The starter screens deliberately contain no fake receivers. In Connections, discover a device, copy its target JSON into the chosen screen's `targets` array, restart Castboard, and then cast:
+The starter screens deliberately contain no fake receivers. In Connections, discover a device, add it to a dashboard, and then cast:
 
 ```sh
 npm run cast -- home
@@ -336,7 +342,7 @@ renderer, receiver library, protocol and hardware requirements.
 
 ## Reusable plugins
 
-The [plugin catalog](docs/PLUGIN-CATALOG.md) describes all 42 bundled display plugins, dashboard panels, source connectors and support packages. Rename installed copies, choose data sources and content filters, and reuse the same source with different panel settings. News Reader replaces the old Office Wire naming while retaining package IDs for existing configurations. Noticeboard and Countdown cover announcements, welcome screens and event timing.
+The [plugin catalog](docs/PLUGIN-CATALOG.md) describes the bundled display plugins, dashboard panels, source connectors and support packages. Rename installed copies, choose data sources and content filters, and reuse the same source with different panel settings. News Reader replaces the old Office Wire naming while retaining package IDs for existing configurations. Noticeboard and Countdown cover announcements, welcome screens and event timing.
 
 Try [sample layouts for households and shared spaces](examples/community/README.md). Each package guide is generated from its settings so names, accepted values and defaults stay current.
 

@@ -1,3 +1,4 @@
+import { validateSchema } from './extensions.js';
 import { displayBaseUrl } from './delivery.js';
 import path from 'node:path';
 import { runCommand } from './command.js';
@@ -127,8 +128,12 @@ export async function testPluginConnection(plugins, pluginId) {
   if (!plugin.getData) return { ok: true, pluginId, message: 'No data connection to test. This plugin provides display, styling or action support.' };
   const started = Date.now();
   try {
-    await plugin.getData();
-    return { ok: true, pluginId, latencyMs: Date.now() - started, message: 'Provider responded successfully.' };
+    const value = await plugin.getData();
+    try { validateSchema(value, plugin.dataSchema, 'Provider output'); }
+    catch { return { ok:false, pluginId, latencyMs: Date.now()-started, message:'Provider responded but its output does not match the data schema.' }; }
+    if (value?.stale===true) return {ok:false,pluginId,latencyMs:Date.now()-started,message:'Source responded with stale data. Check updatedAt and the producer.'};
+    const count=plugin.contract==='metrics@1'?value?.metrics?.length:plugin.contract==='status@1'?value?.items?.length:null;
+    return { ok: true, pluginId, latencyMs: Date.now() - started, message: 'Provider responded successfully.'+(Number.isInteger(count)?' '+count+' normalized records.':'') };
   } catch (error) {
     return { ok: false, pluginId, latencyMs: Date.now() - started, message: error.code === 'ENOENT' ? 'Required executable is not installed.' : String(error.message || 'Provider failed').slice(0, 200) };
   }

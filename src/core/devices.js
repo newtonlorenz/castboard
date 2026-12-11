@@ -104,7 +104,8 @@ export function deviceReport(config, plugins, screenTypes, diagnostics = new Map
       if (!screenTypes.find(type => type.id === (screen.type || 'grid'))?.nativeLayout) issues.push(`${screen.title || screenId}: layout needs an image renderer`);
       for (const panel of screen.panels) {
         const plugin=plugins.find(plugin=>plugin.id===panel.plugin);
-        if(!plugin?.nativeView)issues.push(`${screen.title || screenId} / ${panel.id}: plugin needs an image renderer`);
+        if(plugin?.type==='web-page')issues.push(`${screen.title || screenId} / ${panel.id}: external pages need a browser`);
+        else if(!plugin?.nativeView)issues.push(`${screen.title || screenId} / ${panel.id}: plugin needs an image renderer`);
         else if(plugin.nativeImages && !config.embedded?.rendererUrl)issues.push(`${screen.title || screenId} / ${panel.id}: native images need the optional image renderer`);
       }
     }

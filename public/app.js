@@ -101,6 +101,7 @@ function watchDesign(config, screen) {
   const timer = schedule(async () => {
     try {
       const { response, payload: latest } = await requestJson('/api/runtime-config', { cache: 'no-store' });
+      if (response.status===401) {window.location.replace('/admin/pair');return;}
       if (!response.ok) return;
       const nextScreen = latest.screens[screen.id];
       if (!nextScreen) {

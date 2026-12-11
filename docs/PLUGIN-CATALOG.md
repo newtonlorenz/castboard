@@ -33,6 +33,7 @@ The library separates complete display plugins, companion dashboard panels, data
 | Calendar Agenda | Show upcoming events from an ICS calendar or JSON source. Choose an event horizon, calendars, locations and update timing. | Display plugins | [`calendar`](../plugins/calendar/README.md) |
 | Camera Viewer | Show a live stream or refreshing snapshots from a camera service or Home Assistant. Control image fit, titles and update timestamps. | Display plugins | [`camera`](../plugins/camera/README.md) |
 | Clock | Show local time, a different time zone, or a clock for any location. Choose date style, language and 12- or 24-hour time. | Display plugins | [`clock`](../plugins/clock/README.md) |
+| Cloud metrics | Show YouTube channel statistics, Google Analytics 4 active users, Spotify playback state or a Nest doorbell press time from an authorized local event file. | Data connectors | [`cloud-metrics`](../plugins/cloud-metrics/README.md) |
 | Countdown | Count down to an event, deadline or opening time. Choose a target date and show a completion message or time elapsed. | Display plugins | [`countdown`](../plugins/countdown/README.md) |
 | Focus Agenda | Show the current or next calendar event, with optional wellbeing context and your own empty-state message. | Display plugins | [`focus`](../plugins/focus/README.md) |
 | Image Slideshow | Rotate photos, artwork, instructions or promotional slides. Enter public image addresses or connect a JSON playlist. | Display plugins | [`image-slideshow`](../plugins/image-slideshow/README.md) |

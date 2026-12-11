@@ -56,7 +56,8 @@ bool CastboardReceiver::begin(lv_obj_t* parent) {
   statusLabel_=lv_label_create(parent_);labelText_="Connecting to Castboard...";lv_label_set_text(statusLabel_,labelText_.c_str());
   lv_obj_align(statusLabel_,LV_ALIGN_BOTTOM_MID,0,-4);lv_obj_set_style_bg_opa(statusLabel_,LV_OPA_90,0);lv_obj_set_style_bg_color(statusLabel_,lv_color_hex(0x14201e),0);lv_obj_set_style_text_color(statusLabel_,lv_color_white(),0);lv_obj_set_style_pad_all(statusLabel_,4,0);
   events_=xQueueCreate(4,sizeof(Event));results_=xQueueCreate(1,sizeof(Result*));
-  if(!events_ || !results_)return false;
+  receipts_=xQueueCreate(1,sizeof(Receipt));
+  if(!events_ || !results_ || !receipts_)return false;
   return xTaskCreate(networkTask,"castboard-net",12288,this,1,&task_)==pdPASS;
 }
 void CastboardReceiver::networkTask(void* self){static_cast<CastboardReceiver*>(self)->network();}
@@ -71,6 +72,8 @@ void CastboardReceiver::network() {
     HTTPClient http;http.setConnectTimeout(3000);http.setTimeout(path=="/frame" || path=="/touch" ? 45000 : 15000);http.setFollowRedirects(HTTPC_DISABLE_FOLLOW_REDIRECTS);
     if(!http.begin(*client,base+path))return -1;
     http.addHeader("Authorization",String("Bearer ")+settings_.connectionKey);
+    Receipt receipt{};
+    if(xQueueReceive(receipts_,&receipt,0)==pdTRUE)http.addHeader("X-Castboard-Applied",receipt.revision);
     const char* headers[]={"X-Frame-Id","X-Frame-Width","X-Frame-Height","X-Frame-Format"};http.collectHeaders(headers,4);
     if(path=="/frame" && frameId.length())http.addHeader("If-None-Match",String('"')+frameId+'"');
     int code;
@@ -244,7 +247,14 @@ void CastboardReceiver::loop() {
   // The network task continues; its one-slot queue retains only the newest view.
   if(!pressed_ && xQueueReceive(results_,&result,0)==pdTRUE){
     if(result->input){lastInputMs_=millis()-inputStarted_;inputPending_=false;}
-    display(result);free(result->bytes);delete result;
+    const auto previous=updates_;
+    display(result);
+    if(previous!=updates_ && revision_.length() && revision_.length()<40){
+      Receipt receipt{};
+      strlcpy(receipt.revision,revision_.c_str(),sizeof(receipt.revision));
+      xQueueOverwrite(receipts_,&receipt);
+    }
+    free(result->bytes);delete result;
   }
   const String text=status();
   if(text!=labelText_){labelText_=text;lv_label_set_text(statusLabel_,text.c_str());lv_obj_move_foreground(statusLabel_);if(text.isEmpty())lv_obj_add_flag(statusLabel_,LV_OBJ_FLAG_HIDDEN);else castboard_lvgl::clearFlag(statusLabel_,LV_OBJ_FLAG_HIDDEN);}

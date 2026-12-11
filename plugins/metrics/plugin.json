@@ -10,6 +10,15 @@
   "settingsSchema": {
     "type": "object",
     "properties": {
+      "staleMs": {
+        "type": "integer",
+        "title": "Reuse last successful read on failure (ms)",
+        "group": "Data source",
+        "minimum": 0,
+        "maximum": 86400000,
+        "default": 0,
+        "advanced": true
+      },
       "displayName": {
         "type": "string",
         "title": "Name in admin",
@@ -172,6 +181,40 @@
         "maximum": 4,
         "default": 1,
         "group": "Display"
+      },
+      "persistLastGood": {
+        "type": "boolean",
+        "title": "Store successful reads locally across restarts (requires staleMs)",
+        "group": "Data source",
+        "default": false,
+        "advanced": true
+      },
+      "recipe": {
+        "type": "object",
+        "title": "JSON mapping recipe",
+        "group": "Data source",
+        "showWhen": {
+          "provider": [
+            "http-json",
+            "file-json"
+          ]
+        },
+        "description": "Leave empty for canonical metrics JSON. Use a metrics@1 recipe for nested fields."
+      },
+      "maxAgeMs": {
+        "type": "integer",
+        "title": "Maximum age of updatedAt in ms (0 disables)",
+        "group": "Data source",
+        "minimum": 0,
+        "maximum": 86400000,
+        "advanced": true,
+        "default": 0,
+        "showWhen": {
+          "provider": [
+            "http-json",
+            "file-json"
+          ]
+        }
       }
     }
   },

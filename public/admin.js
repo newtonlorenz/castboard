@@ -439,7 +439,7 @@ function renderPanelInspector() {
   const view = state.catalog.plugins.find(plugin => plugin.id === panel.plugin);
   const viewContract = view?.inputContract || view?.contract;
   $('#panel-source-field').hidden = !viewContract && !panel.source;
-  const sources = (state.catalog.sources || []).filter(source => !viewContract || source.contract === viewContract);
+  const sources = (state.catalog.sources || []).filter(source => !viewContract || source.contract === viewContract || source.id === panel.source);
   $(viewContract || panel.source ? '#panel-source-main' : '#panel-source-advanced').append($('#panel-source-field'));
   $('#panel-source').replaceChildren(...[{ id: '', name: 'Plugin default' }, ...sources].map(source => {
     const option = document.createElement('option'); option.value = source.id; option.textContent = source.id ? `${source.name} (${source.id})` : source.name; return option;

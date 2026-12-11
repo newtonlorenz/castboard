@@ -50,6 +50,10 @@ export function createNativeScenes({ getConfig, getPlugin, getScreenType, read, 
           if (!deviceScope(config,device).plugins.has(sourceId)) throw deviceError('This source is not assigned to the display',403);
           return read(sourceId);
         } });
+        if (data?.stale === true && result?.lines) {
+          state = 'stale';
+          result = {...result, lines:[{text:'Stale · '+(data.lastSuccess || data.updatedAt || 'previous update'),kind:'small'}, ...result.lines]};
+        }
         if (!result || !Array.isArray(result.lines)) throw new Error('Invalid native view');
       } catch {
         state = 'unavailable'; result = { title: plugin.name, lines: [{ text: 'Connection unavailable', kind: 'muted' }] };
