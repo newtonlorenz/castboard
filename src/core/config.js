@@ -93,6 +93,8 @@ export function validateConfig(config) {
     assertObject(plugin, `plugins.${id}`);
     if (plugin.type !== undefined && !/^[a-z][a-z0-9-]*$/.test(plugin.type)) throw new Error(`plugins.${id}.type must be an extension ID`);
     if (plugin.bindings !== undefined && (!plugin.bindings || Object.values(plugin.bindings).some(value => typeof value !== 'string' || !/^[a-z][a-z0-9-]*$/.test(value)))) throw new Error(`plugins.${id}.bindings must reference instance IDs`);
+    if (plugin.browserGrants !== undefined && (!Array.isArray(plugin.browserGrants) || plugin.browserGrants.some(v=>!['data','action','stream'].includes(v)))) throw new Error('Invalid browserGrants');
+    if (plugin.staleMs !== undefined && (!Number.isSafeInteger(plugin.staleMs) || plugin.staleMs < 0 || plugin.staleMs > 86400000)) throw new Error('staleMs must be between zero and one day');
     if (plugin.cacheMs !== undefined && (!Number.isFinite(plugin.cacheMs) || plugin.cacheMs < 0)) throw new Error(`plugins.${id}.cacheMs must be nonnegative`);
   }
   if (config.admin !== undefined) {

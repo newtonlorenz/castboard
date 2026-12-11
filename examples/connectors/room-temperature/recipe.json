@@ -1,0 +1,7 @@
+{
+  "version": "1.0.0",
+  "contract": "metrics@1",
+  "fields": [
+    {"path":"room.temperature","label":"Room temperature","unit":"°C"}
+  ]
+}

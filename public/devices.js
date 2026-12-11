@@ -99,6 +99,7 @@ async function remove(id) {
 $('#device-form').onsubmit=async event=>{
   event.preventDefault();const id=editing||$('#device-id').value.trim();
   const device={adapter:$('#device-adapter').value,options:adapterValues,name:$('#device-name').value.trim(),screenId:$('#device-screen').value,mode:$('#device-mode').value,width:Number($('#device-width').value),height:Number($('#device-height').value),refreshMs:Number($('#device-refresh').value)*1000,format:$('#device-format').value,touch:$('#device-touch').checked,allowActions:$('#device-actions').checked,enabled:$('#device-enabled').checked};
+  if (!confirmAssignment(device.mode,device.screenId)) return;
   try {const payload=await change({action:editing?'update':'create',id,device});if(!payload)return;$('#device-dialog').close();if(payload.connectionKey)showKey(payload,id);else toast('Display saved');}
   catch(error){$('#device-form-error').textContent=error.message;}
 };
@@ -213,9 +214,16 @@ async function sendDashboard(id,reset) {
   } catch(error){feedback.textContent=error.message;feedback.classList.add('failed');}
   finally {busy=false;unlock();}
 }
+function confirmAssignment(mode, screenId) {
+  const screen = report.screens.find(item=>item.id===screenId);
+  const issues = mode==='native' ? screen?.nativeIssues : report.rendererConfigured ? [] : ['Image renderer is missing'];
+  return !issues?.length || confirm(issues.join('\n')+'\nAssign anyway?');
+}
 async function assignDashboard(id) {
   if(busy)return;
   const select=[...$('#device-list').querySelectorAll('[data-device-dashboard]')].find(select=>select.dataset.deviceDashboard===id);
+  const device = report.devices.find(item=>item.id===id);
+  if (!confirmAssignment(device.mode, select.value)) return;
   try {const result=await change({action:'update',id,device:{screenId:select.value}});
     if(result)toast('Dashboard assigned. The receiver will load it on its next update.');
   } catch(error){toast(error.message);}

@@ -1,3 +1,4 @@
+import { validateSchema } from './extensions.js';
 import { displayBaseUrl } from './delivery.js';
 import path from 'node:path';
 import { runCommand } from './command.js';
@@ -127,7 +128,9 @@ export async function testPluginConnection(plugins, pluginId) {
   if (!plugin.getData) return { ok: true, pluginId, message: 'No data connection to test. This plugin provides display, styling or action support.' };
   const started = Date.now();
   try {
-    await plugin.getData();
+    const value = await plugin.getData();
+    try { validateSchema(value, plugin.dataSchema, 'Provider output'); }
+    catch { return { ok:false, pluginId, latencyMs: Date.now()-started, message:'Provider responded but its output does not match the data schema.' }; }
     return { ok: true, pluginId, latencyMs: Date.now() - started, message: 'Provider responded successfully.' };
   } catch (error) {
     return { ok: false, pluginId, latencyMs: Date.now() - started, message: error.code === 'ENOENT' ? 'Required executable is not installed.' : String(error.message || 'Provider failed').slice(0, 200) };

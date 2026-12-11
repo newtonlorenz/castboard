@@ -93,6 +93,7 @@ export function validatePanels(config, plugins) {
       if (panel.source && !instances.get(panel.source)?.getData) throw new Error(`Panel ${panel.id} references missing source: ${panel.source}`);
       const view = instances.get(panel.plugin);
       const source = instances.get(panel.source || (panel.bindings?.[view.publicConfig?.().sourceAlias]) || view.defaultSource || panel.plugin);
+      if (panel.source && ['metrics','status-board'].includes(view.type) && source?.contract && view.contract !== source.contract) throw new Error(`Panel ${panel.id} requires ${view.contract}`);
       if (view.inputContract && view.inputContract !== source?.contract) throw new Error(`Panel ${panel.id} requires ${view.inputContract}, received ${source?.contract || 'untyped source'}`);
       if (panel.interaction?.type === 'action') {
         const source = instances.get(panel.interaction.source || panel.source || panel.plugin);

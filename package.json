@@ -16,7 +16,12 @@
     "mcp": "node src/mcp.js",
     "test": "node --test",
     "check": "node scripts/check.mjs && node scripts/plugin-docs.mjs --check",
-    "docs:plugins": "node scripts/plugin-docs.mjs"
+    "docs:plugins": "node scripts/plugin-docs.mjs",
+    "demo": "node scripts/maker.mjs demo",
+    "create-connector": "node scripts/maker.mjs create-connector",
+    "check-connector": "node scripts/maker.mjs check-connector",
+    "preview": "node scripts/maker.mjs preview",
+    "refresh-connector": "node scripts/maker.mjs refresh-connector"
   },
   "keywords": [
     "dashboard",

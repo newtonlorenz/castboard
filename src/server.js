@@ -131,11 +131,22 @@ export async function createApp(options = {}) {
     if (entry.pending) return entry.pending;
     const cacheMs = runtimeConfig.plugins[id]?.cacheMs || 0;
     if (cacheMs && entry.expiresAt > Date.now()) return entry.value;
+    entry.id = id;
+    entry.attempt = Date.now();
     entry.pending = Promise.resolve().then(() => plugin.getData(request)).then(value => {
       validateSchema(value, plugin.dataSchema, `Plugin ${id} data`);
+      entry.success = Date.now();
+      entry.failure = null;
       entry.value = value;
       entry.expiresAt = Date.now() + cacheMs;
       return value;
+    }).catch(error => {
+      entry.failure = /timeout|timed out/i.test(error?.message) ? 'timeout' : /401|403/.test(error?.message) ? 'authorization' : /429/.test(error?.message) ? 'quota' : 'provider or schema';
+      const ttl = runtimeConfig.plugins[id]?.staleMs;
+      if (['metrics','status-board'].includes(plugin.type) && Number.isSafeInteger(ttl) && ttl > 0 && ttl <= 86400000 && entry.success && Date.now()-entry.success <= ttl) {
+        return {...entry.value, stale:true, lastSuccess:new Date(entry.success).toISOString()};
+      }
+      throw error;
     }).finally(() => { entry.pending = null; });
     if (reads.size >= 256 && !reads.has(key)) reads.delete(reads.keys().next().value);
     reads.set(key, entry);
@@ -199,6 +210,9 @@ export async function createApp(options = {}) {
       if (!isAllowedApplicationHost(req.headers.host, allowedHosts)) {
         return jsonResponse(res, 421, { error: { code: 'HOST_NOT_ALLOWED', message: 'Request host is not allowed' } });
       }
+      if (req.method==='GET' && runtimeConfig.admin?.enabled!==false && ['/admin/inspector','/inspector.js'].includes(url.pathname)) {
+        return await sendFile(res,path.join(PUBLIC_DIR,url.pathname.endsWith('.js')?'inspector.js':'inspector.html'));
+      }
       if(url.pathname==='/api/admin/display-adapters/example' && req.method==='GET') {
         if(!authorizeAdmin(req,runtimeConfig))return jsonResponse(res,403,{error:{message:'Display plugins require admin access'}});
         const dir=path.join(DISPLAY_ADAPTERS_DIR,'.examples/monochrome'),files=new Map();
@@ -234,7 +248,10 @@ export async function createApp(options = {}) {
       }
       if (url.pathname === '/api/admin/devices') {
         if (!authorizeAdmin(req,runtimeConfig)) return jsonResponse(res,403,{error:{message:'Display management requires admin access'}});
-        const payload = () => ({ok:true,revision:configRevision(rawConfig),rendererConfigured:Boolean(runtimeConfig.embedded?.rendererUrl),devices:deviceReport(runtimeConfig,plugins,screenTypes,deviceDiagnostics),adapters:adapterCatalog(displayAdapters,runtimeConfig),screens:Object.entries(runtimeConfig.screens).map(([id,screen])=>({id,title:screen.title||id})),publicUrl:runtimeConfig.embedded?.publicUrl || runtimeConfig.server.publicUrl || ''});
+        const payload = () => ({ok:true,revision:configRevision(rawConfig),rendererConfigured:Boolean(runtimeConfig.embedded?.rendererUrl),devices:deviceReport(runtimeConfig,plugins,screenTypes,deviceDiagnostics),adapters:adapterCatalog(displayAdapters,runtimeConfig),screens:Object.entries(runtimeConfig.screens).map(([id,screen])=>({
+          id,title:screen.title||id,
+          nativeIssues:deviceReport({...runtimeConfig,devices:{preview:{screenId:id}}},plugins,screenTypes)[0].nativeIssues
+        })),publicUrl:runtimeConfig.embedded?.publicUrl || runtimeConfig.server.publicUrl || ''});
         if (req.method === 'GET') return jsonResponse(res,200,payload());
         if (req.method !== 'POST') return jsonResponse(res,405,{error:{message:'Use GET or POST'}});
         if (!acceptsJson(req)) return jsonResponse(res,415,{error:{message:'Display changes require JSON'}});
@@ -340,7 +357,8 @@ export async function createApp(options = {}) {
       }
       if (req.method === 'GET' && url.pathname === '/api/admin/health') {
         if (!authorizeAdmin(req, runtimeConfig)) return jsonResponse(res, 403, {error:{code:'ADMIN_FORBIDDEN',message:'Diagnostics require admin access'}});
-        return jsonResponse(res,200,{ok:true,screenRequests,clients:[...clients.values()]});
+        return jsonResponse(res,200,{ok:true,screenRequests,clients:[...clients.values()],
+          sources:[...reads.values()].map(({id,attempt,success,failure,pending})=>({id,attempt,success,failure,pending:Boolean(pending)}))});
       }
       if (url.pathname === '/api/client-status' && req.method === 'POST') {
         if (!acceptsJson(req)) return jsonResponse(res,415,{error:{code:'CONTENT_TYPE',message:'Status requires JSON'}});
@@ -510,6 +528,10 @@ export async function createApp(options = {}) {
       const apiMatch = url.pathname.match(/^\/api\/plugins\/([a-z][a-z0-9-]*)\/(data|action|stream)$/);
       if (apiMatch) {
         const [, id, operation] = apiMatch;
+        const grants = runtimeConfig.plugins[id]?.browserGrants;
+        if (!deviceMatch && grants && !grants.includes(operation)) {
+          return jsonResponse(res,403,{error:{message:'This operation is disabled on browser displays'}});
+        }
         const plugin = byId.get(id);
         if (!plugin) return jsonResponse(res, 404, { error: { code: 'PLUGIN_NOT_FOUND', message: `Plugin not found: ${id}` } });
         try {

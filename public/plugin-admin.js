@@ -47,7 +47,7 @@ function renderList(){
  const search=$('#plugin-search').value.toLowerCase(),category=$('#plugin-category').value;
  $('.plugin-workspace').classList.toggle('library-mode',collection==='library');
  const missing=[...drafts].filter(([id])=>!data.instances.some(item=>item.id===id)).map(([id,draft])=>({...draft.base,id,missing:true,usedBy:[],enabled:false}));
- const entries=(collection==='installed'?[...data.instances,...missing]:data.packages).filter(item=>!item.internal||category==='Support'||item.id===selected).filter(item=>`${item.name} ${item.id} ${item.type||''} ${item.category||pkgFor(item.type)?.category||''}`.toLowerCase().includes(search)&&(!category||categoryName(item)===category)).sort((a,b)=>Number(Boolean(b.hasWidget))-Number(Boolean(a.hasWidget))||a.name.localeCompare(b.name));
+ const entries=(collection==='installed'?[...data.instances,...missing]:data.packages).filter(item=>!item.internal||category==='Support'||item.id===selected).filter(item=>`${item.name} ${item.id} ${item.description||pkgFor(item.type)?.description||''} ${item.contract||''} ${item.type||''} ${item.category||pkgFor(item.type)?.category||''}`.toLowerCase().includes(search)&&(!category||categoryName(item)===category)).sort((a,b)=>Number(Boolean(b.hasWidget))-Number(Boolean(a.hasWidget))||a.name.localeCompare(b.name));
  $('#show-installed').setAttribute('aria-pressed',String(collection==='installed'));$('#show-library').setAttribute('aria-pressed',String(collection==='library'));$('#show-installed').classList.toggle('active',collection==='installed');$('#show-library').classList.toggle('active',collection==='library');
  $('#plugin-roster').innerHTML=entries.map(item=>{
   const pkg=collection==='installed'?pkgFor(item.type):item;

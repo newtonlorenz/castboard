@@ -23,7 +23,8 @@ export function contentPlugin({id,name=id,config,context,field,demo,normalize,na
     return items.map(item=>{if(!item || typeof item!=='object' || Array.isArray(item))throw new Error(`${field} entries must be objects`);return normalize(item);});
   };
   if(config.provider==='inline')rows(config[field] || []);
-  return {id,name,assets,styles:['style.css'],nativeView,async getData(){
+  const contract = {metrics:'metrics@1','status-board':'status@1'}[id];
+  return {id,name,...(contract ? {contract} : {}),assets,styles:['style.css'],nativeView,async getData(){
     const data=config.provider==='demo'?{[field]:typeof demo==='function'?demo():demo,demo:true}:config.provider==='inline'?{[field]:config[field] || []}:await readJsonSource(config,context);
     return {[field]:rows(data[field]),demo:data.demo===true,updatedAt:text(data.updatedAt,'Update time',100) || demoTimestamp()};
   }};

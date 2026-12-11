@@ -10,6 +10,15 @@
   "settingsSchema": {
     "type": "object",
     "properties": {
+      "staleMs": {
+        "type": "integer",
+        "title": "Reuse last successful read on failure (ms)",
+        "group": "Data source",
+        "minimum": 0,
+        "maximum": 86400000,
+        "default": 0,
+        "advanced": true
+      },
       "displayName": {
         "type": "string",
         "title": "Name in admin",
