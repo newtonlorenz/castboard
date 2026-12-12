@@ -49,6 +49,8 @@ Most smart-display dashboards make you choose between a polished but rigid produ
 
 With Node.js 22+ run `npm run demo` from the checkout. Open the printed loopback links, edit **readings** in Plugins, save and watch the same sample on Office, Kitchen and Small. The temporary gallery leaves your usual configuration alone. See the [maker guide](docs/MAKER.md) for offline fixtures, native previews, permissions and cloud sources.
 
+Want to use your own JSON? [Build a mapping in the browser](docs/MAKER.md#build-a-mapping-in-the-browser) from a synthetic sample. Pick numeric fields, name them and download a reusable recipe. Try the [printer example](examples/connectors/README.md) to see how zero progress and an unknown finish time look on different displays.
+
 **Plugins → Recipes** lets you inspect ten signed data mappings and add a sample without running third-party JavaScript. [Browse the recipe source](catalog/recipes.json) or try `npm run catalog -- list`. The optional [account and display guide](docs/MAKER.md) covers OAuth, paired browsers, offline retention and hardware previews.
 
 ## See it in 60 seconds

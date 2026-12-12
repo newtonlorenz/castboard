@@ -12,6 +12,37 @@ Run `npm run create-connector -- my-sensor`, then `npm run demo -- my-sensor my-
 
 For an adoption trial, start from a clean checkout and time the first changed reading on all three screen sizes (target five minutes). Time finding a suitable recipe (two minutes), building a new mapping with a fixture and preview (twenty minutes), and diagnosing a missing field via Diagnostics (five minutes). Count completions without help and record the first point of confusion. These are targets for voluntary tests, with no usage reporting built into the app.
 
+### Build a mapping in the browser
+
+Start with a new folder. These commands create two files and start a temporary gallery that watches the second file.
+
+```sh
+npm run create-connector -- my-sensor
+npm run demo -- my-sensor my-sensor/fixture.json
+```
+
+1. Open **Edit readings** from the terminal. Under **JSON mapping recipe**, expand **Build and preview with sample JSON**. The builder appears for **Local file (JSON)** and **Web endpoint (JSON)**.
+2. Paste the synthetic sample below. Choose **Preview sample**, remove the unmatched `room.temperature` and add `bench.humidity`. Enter **Humidity** and **%**. The matched value should be **0**.
+3. Choose **Download recipe.json**. Check the paths, labels and units. Save it as `my-sensor/recipe.json` in place of the generated example. Leave the gallery running.
+4. Save `{"bench":{"humidity":41}}` in `my-sensor/fixture.json`. Choose **Save settings** in Plugins, then open the printed Small link. The reading should be **41%**. **Test connection** checks the saved source. **Save settings** only updates the gallery configuration, so keep the downloaded file for later runs.
+
+```json
+{"bench":{"humidity":0}}
+```
+
+The sample stays in this tab. The builder sends no requests during preview and keeps the sample out of saved drafts. Added paths, labels and units become part of the draft. Use made-up keys and values without credentials. **Clear sample** removes the preview and leaves the mapping intact. **Use example** loads a room sensor. The builder accepts up to 64 KiB of sample JSON and lists the first 24 available numeric or null fields. For longer inputs, make a smaller representative sample or edit the mapping directly.
+
+To try recovery, save `{}` in the input file. Open **Diagnostics** after a screen polls. Follow **Configure readings** to check field 1. Restore the input and wait up to 15 seconds for the next screen poll. A missing or malformed input file at startup also recovers this way. An invalid recipe must be fixed before launching.
+
+Stop the gallery with Ctrl+C. Verify both files from the checkout root.
+
+```sh
+npm run check-connector -- my-sensor
+npm run preview -- my-sensor
+```
+
+Both should report humidity at 41%. See the [example contribution guide](../examples/connectors/README.md) for a testable three-file example.
+
 ## Browse and connect
 
 Open **Plugins → Recipes** to search and inspect signed examples. Adding one creates a new Metrics copy with inline sample values. Choose **Local file (JSON)** or **Web endpoint (JSON)** in the copy, supply your own authorized source, and keep the mapping to read the nested field. Clear the mapping to use canonical Metrics JSON. Test the connection, then add a panel to a screen. Change the mapping if your actual provider uses different field names.
@@ -40,6 +71,8 @@ Ask your assistant to generate a synthetic fixture and a metrics@1 mapping, run 
 
 `npm run create-connector -- new-room` copies the [reference recipe](../examples/connectors/room-temperature/recipe.json). Try `{"room":{"temperature":0}}`. Null means unknown. A missing field or numeric string fails validation. A recipe selects up to twelve numeric fields by dotted paths. The refresh command replaces metrics.json atomically after validation. Run it for each new local input. Use the resulting file in Metrics without a mapping.
 
+**Timestamp compatibility.** `refresh-connector` now writes the conversion time as `refreshedAt`. It copies a valid top-level `updatedAt` from the source and omits the field if missing or null. Use an ISO 8601 string such as `2026-01-01T10:00:00Z`. Invalid timestamps stop conversion and leave the previous export intact. If your script relied on the old conversion timestamp, read `refreshedAt` instead. With maximum observation age enabled, an undated reading counts as stale even after conversion.
+
 For a numeric transform, append an explicit fourth argument after the command name, directory and input path, for example `npm run check-connector -- my-room my-room/fixture.json convert.wasm`. The same optional path works for refresh, preview and demo. The ABI is a pure exported `convert(f64) -> f64` function. No imports, memory, tables, globals or start sections are accepted. Null values pass through untouched. The worker receives only the numbers and module, runs with an empty environment and terminates after a one-second deadline. Maximum module size is 32 KiB. No downloaded JavaScript is executed. This limited worker relies on the host WebAssembly engine. It does not sandbox legacy JavaScript extensions, which remain fully trusted. MCP dry runs can instantiate those providers.
 
 The source contract metrics@1 supplies metrics with label, numeric or null value and optional unit. Set missing warningAbove and warningBelow to null in direct plugin output. The status@1 contract supplies items with name and status (ok, warning, error, unknown). Version recipes and packages independently. Keep additions optional within a major version and change the contract suffix for breaking changes. Legacy untyped panel bindings remain supported.
@@ -47,6 +80,8 @@ The source contract metrics@1 supplies metrics with label, numeric or null value
 ## Simulate pixels and test receivers
 
 `npm run preview` prints actual native scene data without installing the renderer. For screenshots, prepare the optional renderer with `npm ci --prefix services/frame-renderer` and set CASTBOARD_CHROMIUM_PATH to an installed Chromium binary or install Playwright Chromium there. Then run `npm run simulate`. The printed directory contains browser PNGs at four sizes, a native scene JSON and approximate text rendering, and the 15,000-byte mono1 frame with a decoded preview. External requests are blocked. The simulator does not reproduce physical panel timing or LVGL fonts.
+
+Run `npm run simulate -- examples/connectors/printer-job` to compare the same mapping at each size. The gallery enables **Large readings** in the Metrics panel options. Office and Kitchen show two readings per page alongside a UTC clock. Small has one reading per page and touch controls. The paper preview shows only the first two readings, with no controls or rotation. Put essential fields first, keep labels short and check the decoded frame at its actual size. Native rendering uses text rows and its own font settings.
 
 See the [experimental GDEY042T81 example](../receivers/epaper/README.md) and [ESP32 guide](embedded-displays.md). Browser and native support differ. The compatibility check includes linked screens, missing native layouts, native image dependencies and placeholder web pages. Verify images and remote embeds on the actual receiver.
 
