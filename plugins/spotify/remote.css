@@ -9,6 +9,7 @@
   font:inherit;
   cursor:pointer;
   touch-action:manipulation;
+  -webkit-tap-highlight-color:transparent;
 }
 .sp-tile {
   width:100%;
@@ -127,6 +128,8 @@ dialog.sp-remote[open] { display:grid; grid-template-rows:44px minmax(186px,1fr)
 .sp-pager button { width:26%; color:var(--sp-accent) }
 .sp-confirm, .sp-message { display:flex; flex-direction:column; justify-content:center; gap:10px; text-align:center; min-width:0; overflow-wrap:anywhere }
 .sp-confirm > span, .sp-message > span { color:var(--sp-muted); line-height:1.35 }
+.sp-message strong, .sp-remote .screen-modal-header strong { line-height:1.35 }
+.sp-message code { font:14px/1.35 ui-monospace,monospace; color:var(--sp-accent); margin-top:-6px }
 .sp-confirm strong, .sp-message strong { font-size:20px; letter-spacing:-.02em }
 .sp-confirm > span { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden }
 .sp-confirm strong { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden }

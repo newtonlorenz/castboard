@@ -145,7 +145,7 @@ test('Spotify remote handles missing, stale and restricted data and recovers wit
     return route.continue();
   });
   await page.goto(origin);
-  await page.locator('.sp-tile').filter({hasText:'Select this speaker'}).click();
+  await page.locator('.sp-tile').filter({hasText:'Select speaker'}).click();
   await checkFit(page);
   const retry = page.getByRole('button',{name:'Check again'});
   state = {...data,stale:true};
@@ -210,4 +210,95 @@ test('a change of room during playlist confirmation stops the command and lets t
   await press('Play playlist');
   await page.locator('.sp-track').filter({hasText:'After the Rain'}).waitFor();
   assert.deepEqual(writes,[['/v1/me/player/play','speaker-1',{context_uri:'spotify:playlist:' + id}]]);
+});
+
+test('Spotify RGB565 Check again recovers a missing account and speaker without starting playback',options,async t => {
+  const {createFrameRenderer} = await import('../renderer.js');
+  const {app,browser,origin,player} = await setup(t,true);
+  app.config.plugins.spotify.cacheMs = 60000;
+  const speaker = {name:'Living Room',id:'room',is_active:true,is_restricted:false,supports_volume:false};
+  const calls = [], requests = [];
+  let connected = false, found = false;
+  app.server.prependListener('request',req => {
+    if (req.url.startsWith('/api/') && req.url.includes('/plugins/spotify/')) requests.push(req.method + ' ' + req.url);
+  });
+  t.mock.method(globalThis,'fetch',async (url,{method}) => {
+    calls.push(method + ' ' + url);
+    if (method === 'GET' && url === 'https://api.spotify.com/v1/me/player/devices') {
+      return Response.json({devices:[found ? speaker : {...speaker,id:'other',name:'Office'}]});
+    }
+    if (method === 'GET' && url === 'https://api.spotify.com/v1/me/player' && found) {
+      return Response.json({device:speaker,is_playing:false,item:{name:'Quiet track'}});
+    }
+    throw new Error('Unexpected Spotify request');
+  });
+  Object.assign(player,createConnect({config:{deviceName:speaker.name},normalize:normalizeSpotifyPlayback,
+    getAccount() {
+      if (!connected) throw new Error('No account configured');
+      return {access:async () => 'synthetic'};
+    }
+  }));
+  const renderer = createFrameRenderer({browser,appOrigin:origin});
+  t.after(() => renderer.dispose());
+  const input = {id:'touch',token,width:320,height:240,format:'rgb565',revision:'connect-recovery'};
+  let frame = await renderer.render(input), index = 0;
+  const page = browser.contexts()[0].pages()[0];
+  page.setDefaultTimeout(5000);
+  const tile = page.locator('.sp-tile');
+  const retry = page.locator('[data-key="retry"]');
+  async function tap(button) {
+    await button.waitFor();
+    assert.ok(await button.isEnabled());
+    const {x,y,width,height} = await button.boundingBox();
+    const event = {frameId:frame.frameId,eventId:'retry-touch-' + ++index,x:Math.floor(x+width/2),y:Math.floor(y+height/2)};
+    frame = await renderer.render({...input,event});
+    assert.equal(frame.buffer.length,320*240*2);
+  }
+  const geometry = () => page.locator('#dashboard [data-panel]').evaluateAll(nodes => nodes.map(node => {
+    const {x,y,width,height} = node.getBoundingClientRect();
+    return [node.dataset.panel,x,y,width,height];
+  }));
+  async function checkLabel(text) {
+    const label = tile.locator('strong');
+    await label.filter({hasText:text}).waitFor();
+    assert.equal(await label.innerText(),text);
+    // textContent alone still passes when ellipsis hides the last word.
+    assert.ok(await label.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight),text);
+  }
+  await checkLabel('Link account');
+  const home = await geometry();
+  await tap(tile);
+  const message = page.locator('.sp-message strong');
+  await message.filter({hasText:'Connect Spotify'}).waitFor();
+  const command = page.locator('.sp-message code');
+  assert.equal(await command.innerText(),'npm run account -- spotify-control');
+  assert.ok(await command.evaluate(el => el.scrollWidth <= el.clientWidth &&
+    el.getBoundingClientRect().height <= parseFloat(getComputedStyle(el).lineHeight) + 1));
+  await checkFit(page);
+  assert.deepEqual(calls,[]);
+  assert.equal(await retry.innerText(),'Check again');
+  connected = true;
+  await tap(retry);
+  await message.filter({hasText:'Speaker not found'}).waitFor();
+  await checkLabel('Room not found');
+  assert.deepEqual(await geometry(),home);
+  await checkFit(page);
+  assert.deepEqual(calls,['GET https://api.spotify.com/v1/me/player/devices']);
+  found = true;
+  await tap(retry);
+  await page.locator('.sp-track').filter({hasText:'Quiet track'}).waitFor();
+  assert.ok(await page.locator('[data-key="play"]').isEnabled());
+  await checkFit(page);
+  await tap(page.locator('[data-key="close"]'));
+  assert.equal(await page.locator('dialog[open]').count(),0);
+  await checkLabel('Quiet track');
+  assert.deepEqual(await geometry(),home);
+  const panels = page.locator('#dashboard [data-panel][data-mounted="true"]:visible');
+  assert.deepEqual(await panels.evaluateAll(nodes => nodes.map(node => node.dataset.panel).sort()),['clock','music','solar','weather']);
+  assert.deepEqual(requests,Array(3).fill('GET /api/devices/touch/plugins/spotify/data'));
+  assert.deepEqual(calls,[
+    'GET https://api.spotify.com/v1/me/player/devices',
+    'GET https://api.spotify.com/v1/me/player/devices',
+    'GET https://api.spotify.com/v1/me/player'
+  ]);
 });

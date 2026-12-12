@@ -20,13 +20,20 @@ const issues = {
   unavailable:['Speaker not found','Check the speaker name and select it in Spotify.'],
   ambiguous:['Duplicate speaker names','Give the speaker a unique name and update Castboard.'],
   restricted:['Control unavailable','Check Spotify Premium, app access and speaker support.'],
-  auth:['Connect Spotify','Run npm run account -- spotify-control on the server.'],
+  auth:['Connect Spotify','On the Castboard server, run'],
   'rate-limited':['Spotify needs a break','Castboard will retry after Spotify’s waiting period.'],
   offline:['No connection','Check the server connection and try again.'],
   setup:['Choose Spotify Connect','Select Spotify Connect or Sample data in Plugins.'],
   pair:['Pair this display','Open the assigned screen on a paired display.'],
   locked:['View only','Enable touch and actions for this display to control playback.'],
   preview:['Studio preview','Playback controls are disabled in Studio.']
+};
+
+// The 320 × 240 dashboard leaves about 108 px beside the music icon.
+const tileLabels = {
+  auth:'Link account', unavailable:'Room not found', inactive:'Select speaker',
+  ambiguous:'Duplicate name', restricted:'Restricted', 'rate-limited':'Try later',
+  setup:'Set up remote', pair:'Pair display', preview:'Preview'
 };
 
 export function mountRemote({element, config, context}) {
@@ -38,7 +45,7 @@ export function mountRemote({element, config, context}) {
   const writable = canTouch && app.device?.allowActions !== false && plugin.config.controllable &&
     config.showControls !== false && !preview && paired;
   let rendered, focusAfterSend, followUp;
-  let current, playlist, choice, notice = '', busy = false, loading = false;
+  let current, sampleStep, playlist, choice, notice = '', busy = false, loading = false;
   let view = 'player', page = 0, version = 0;
   const pageSize = 3;
   const tile = document.createElement('button');
@@ -68,7 +75,8 @@ export function mountRemote({element, config, context}) {
 
   function drawTile() {
     const error = issue();
-    const text = error && !(current && ['locked','preview'].includes(error)) ? issues[error][0] : current?.title || 'Connecting…';
+    const text = error && !(current && ['locked','preview'].includes(error))
+      ? tileLabels[error] || issues[error][0] : current?.title || 'Connecting…';
     const name = current?.device || 'Spotify';
     tile.setAttribute('aria-label','Open Spotify remote · ' + name + ' · ' + text);
     tile.innerHTML = `<span class="sp-symbol">${icon(current?.playing ? 'bars' : 'song')}</span>
@@ -89,8 +97,9 @@ export function mountRemote({element, config, context}) {
       ${button('close','Close Spotify',icon('close'),{local:true})}
     </header>`;
   }
-  function message(title,hint,canRetry=true) {
+  function message(title,hint,canRetry=true,command='') {
     return `<div class="sp-message" role="status"><strong>${escapeHtml(title)}</strong><span>${escapeHtml(hint)}</span>
+      ${command ? '<code>' + escapeHtml(command) + '</code>' : ''}
       ${canRetry ? button('retry','Check again','Check again',{local:true}) : ''}</div>`;
   }
   function player() {
@@ -143,7 +152,10 @@ export function mountRemote({element, config, context}) {
     const problem = issue();
     const name = view === 'list' ? 'Playlists' : view === 'confirm' ? 'Play playlist' : current?.device || 'Spotify';
     let body;
-    if (problem) body = message(...issues[problem],!['auth','setup','pair','locked','preview','rate-limited'].includes(problem));
+    if (problem === 'auth' && current.demo) body = message(issues.auth[0],'Tap Check again to simulate signing in. No account needed.');
+    else if (problem === 'unavailable' && current.demo) body = message(issues.unavailable[0],'Tap Check again to bring the sample speaker back online.');
+    else if (problem === 'auth') body = message(...issues.auth,true,'npm run account -- spotify-control');
+    else if (problem) body = message(...issues[problem],!['setup','pair','locked','preview','rate-limited'].includes(problem));
     else if (!current) body = message('Connecting…','',false);
     else body = view === 'list' ? lists() : view === 'confirm' ? confirm() : player();
     const html = header(name) + body;
@@ -163,7 +175,9 @@ export function mountRemote({element, config, context}) {
     const request = ++version;
     if (offset !== undefined) { loading = true; draw(); }
     try {
-      const reading = await context.data(offset === undefined ? {} : {playlists:1,offset});
+      const params = offset === undefined ? {} : {playlists:1,offset};
+      if (sampleStep) params.sampleStep = sampleStep;
+      const reading = await context.data(params);
       if (request !== version || signal.aborted) return;
       current = element.dataset.freshness === 'stale' ? {status:'offline'} : reading;
       if (offset !== undefined) {
@@ -231,6 +245,7 @@ export function mountRemote({element, config, context}) {
       if (view === 'confirm') { view='list'; choice=null; }
       else reset();
     } else if (key === 'retry') {
+      if (current?.demo && current.nextSample) sampleStep = current.nextSample;
       return void load(view === 'list' ? playlist?.offset || 0 : undefined);
     } else if (key === 'list') {
       view = 'list';

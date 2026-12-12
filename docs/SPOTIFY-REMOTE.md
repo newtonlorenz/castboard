@@ -8,6 +8,12 @@ From the repository root with Node.js 22 or newer, run `npm run demo:spotify`. O
 
 Try pausing the song, turning the volume up once, then choosing **Dinner with Friends** on the second page. After confirmation, the tile should show **A Place at the Table**. The song and controls are simulated.
 
+### Practice reconnecting
+
+Run `npm run demo:spotify -- --recovery`. **Link account** is a simulation. Tap the tile, then **Check again** to simulate signing in. You should see **Speaker not found**. Close the remote to see **Room not found** on the home tile. Reopen it and tap **Check again** to bring back **A New Morning**. This exercise never signs in, sends playback commands or changes your saved layouts. Reload the page to start over.
+
+On a connected installation, **Check again** reads the actual speaker status after you correct the problem. It cannot grant access, select a room or start playback. In native mode the next display refresh checks automatically.
+
 ## Connect a Sonos room
 
 1. **Check the room in Spotify.** Use the Spotify app to select your [Sonos speaker](https://support.sonos.com/en-us/services/spotify) and start a song. Note the exact, unique name under Devices. The example uses `Living Room`. You need Spotify Premium and a [developer application with playback access](https://developer.spotify.com/personal/documentation/web-api/tutorials/control-playback). Spotify's [available devices API](https://developer.spotify.com/personal/documentation/web-api/reference/get-a-users-available-devices) may omit or restrict some speakers even when the Spotify app lists them.

@@ -8,7 +8,7 @@ import {createApp} from '../src/server.js';
 import {deviceTokenHash} from '../src/core/devices.js';
 import {createNativeScenes} from '../src/core/native-scene.js';
 import {nativeViews} from '../src/core/native-views.js';
-import {singleLayout} from '../src/core/native-layout.js';
+import {gridLayout, singleLayout} from '../src/core/native-layout.js';
 
 const key = 'synthetic-spotify-native-display-key';
 const device = {name:'Test',screenId:'home',mode:'native',format:'rgb565',width:320,height:240,
@@ -177,4 +177,65 @@ test('the 320x240 sample dashboard opens the native player and returns to its fo
   assert.deepEqual(dashboard.panels.map(p => p.id),home.panels.map(p => p.id));
   const small = await get('small');
   assert.equal(small.panels[1].event,undefined);
+});
+
+test('native four-tile Spotify setup recovers from missing account and speaker without changing home or issuing commands', async t => {
+  const config = JSON.parse(await fs.readFile(new URL('../examples/embedded/spotify.config.json',import.meta.url)));
+  const original = structuredClone(config);
+  const spotify = {type:'spotify', nativeView:nativeViews.spotify, getData(){}, action(){},
+    publicConfig:() => ({controllable:true,remote:true})};
+  let status = 'auth', seq = 0;
+  const writes = [], reads = [];
+  const service = createNativeScenes({
+    getConfig:()=>config, getScreenType:()=>({nativeLayout:gridLayout}),
+    getPlugin:id => id === 'spotify' ? spotify : {nativeView:()=>({title:id,lines:[]})},
+    read:async (id,request) => {
+      reads.push({id,request});
+      return {device:'Living Room',status,controllable:status === 'ready',playing:true,
+        title:status === 'ready' ? 'A New Morning' : 'hidden-track'};
+    },
+    action:async (...args) => writes.push(args)
+  });
+  t.after(() => service.dispose());
+  const home = () => service.scene('tiny',device);
+  const tap = (scene,event) => service.event('tiny',device,{event,sceneId:scene.sceneId,eventId:'setup-tap-' + ++seq});
+  const tile = scene => scene.panels.find(panel => panel.id === 'music');
+  const first = await home();
+  assert.deepEqual(first.panels.map(p => p.id),['clock','music','weather','solar']);
+  assert.deepEqual(tile(first).bounds,{x:136,y:4,width:180,height:75});
+  const otherTiles = scene => scene.panels.filter(p => p.id !== 'music');
+  const checkTile = (scene,label) => {
+    assert.equal(scene.modal,false);
+    assert.deepEqual(otherTiles(scene),otherTiles(first));
+    assert.equal(tile(scene).lines[0].text,label);
+    assert.equal(tile(scene).eventTarget,'panel');
+    assert.doesNotMatch(JSON.stringify(scene),/hidden-track/);
+  };
+  checkTile(first,'Link account');
+  const auth = await tap(first,'panel:music');
+  assert.match(JSON.stringify(auth),/npm run account -- spotify-control/);
+  assert.deepEqual(controls(auth),[]);
+  assert.doesNotMatch(JSON.stringify(auth),/hidden-track/);
+  status = 'unavailable';
+  const unavailable = await home(); // The open remote follows the next poll.
+  assert.equal(unavailable.modal,true);
+  assert.match(JSON.stringify(unavailable),/Check the speaker name/);
+  assert.deepEqual(controls(unavailable),[]);
+  const dashboard = await tap(unavailable,'back');
+  checkTile(dashboard,'Room not found');
+  const waiting = await tap(dashboard,'panel:music');
+  status = 'ready';
+  const player = await home();
+  assert.equal(player.modal,true);
+  assert.match(JSON.stringify(player),/A New Morning/);
+  find(player,'Playlists');
+  await assert.rejects(tap(waiting,find(player,'Pause')),/fresh scene/);
+  checkTile(await tap(player,'back'),'A New Morning');
+  for (status of ['inactive','ambiguous','restricted','rate-limited','offline']) {
+    const label = tile(await home()).lines[0].text;
+    assert.ok(label.length > 0 && label.length <= 16 && !label.includes('...'),label);
+  }
+  assert.ok(reads.every(r => r.id === 'spotify' && !r.request));
+  assert.deepEqual(writes,[]);
+  assert.deepEqual(config,original);
 });

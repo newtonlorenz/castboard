@@ -51,6 +51,8 @@ Run `npm run demo` with Node.js 22+ and open **Start here**. Enter `0` and choos
 
 Want to use your own JSON? [Build a mapping in the browser](docs/MAKER.md#build-a-mapping-in-the-browser) from a synthetic sample. Pick numeric fields, name them and download a reusable recipe. Try the [printer example](examples/connectors/README.md) to see how zero progress and an unknown finish time look on different displays.
 
+For a 320 × 240 touchscreen, [practice reconnecting a speaker](docs/SPOTIFY-REMOTE.md#practice-reconnecting) with `npm run demo:spotify -- --recovery`. It runs locally with simulated playback.
+
 **Plugins → Recipes** lets you inspect ten signed data mappings and add a sample without running third-party JavaScript. [Browse the recipe source](catalog/recipes.json) or try `npm run catalog -- list`. The optional [account and display guide](docs/MAKER.md) covers OAuth, paired browsers, offline retention and hardware previews.
 
 ## See it in 60 seconds

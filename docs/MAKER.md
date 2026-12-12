@@ -26,6 +26,10 @@ Run `npm run create-connector -- my-sensor`, then `npm run demo -- my-sensor my-
 
 For an adoption trial, start from a clean checkout and time the first changed reading on all three screen sizes (target five minutes). Time finding a suitable recipe (two minutes), building a new mapping with a fixture and preview (twenty minutes), and diagnosing a missing field via Diagnostics (five minutes). Count completions without help and record the first point of confusion. These are targets for voluntary tests, with no usage reporting built into the app.
 
+### Try an ESP32 touchscreen
+
+Run `npm run demo:spotify -- --recovery` and open the printed address. Tap **Link account**, then **Check again** twice to simulate sign-in and speaker recovery. Close the player to return to the same four tiles. This [local Spotify demo](SPOTIFY-REMOTE.md#practice-reconnecting) needs no credentials, hardware or audio.
+
 ### Build a mapping in the browser
 
 Start with a new folder. These commands create two files and start a temporary gallery that watches the second file.

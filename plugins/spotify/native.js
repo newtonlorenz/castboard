@@ -5,14 +5,16 @@ const shorten = (value, limit) => {
   return chars.length > limit ? chars.slice(0,limit-3).join('') + '...' : chars.join('');
 };
 
+// The 320 x 240 example leaves 16 characters for the reading on its music
+// tile. Keep the next step on the full display, where the receiver wraps text.
 const problems = {
-  inactive: 'Select this room in Spotify',
-  unavailable: 'Check the room in Spotify',
-  ambiguous: 'Use a unique speaker name',
-  restricted: 'Spotify controls restricted',
-  auth: 'Reconnect Spotify on server',
-  'rate-limited': 'Spotify busy. Try later',
-  offline: 'Spotify offline. Retrying'
+  inactive: {tile:'Select speaker', help:'Select this room in Spotify and play a song.'},
+  unavailable: {tile:'Room not found', help:'Check the speaker name and select this room in Spotify.'},
+  ambiguous: {tile:'Duplicate name', help:'Use a unique speaker name and update Castboard.'},
+  restricted: {tile:'Restricted', help:'Check Spotify Premium, app access and speaker support.'},
+  auth: {tile:'Link account', help:'On the Castboard server, run\nnpm run account -- spotify-control'},
+  'rate-limited': {tile:'Try later', help:'Spotify is busy. Castboard will retry.'},
+  offline: {tile:'No connection', help:'Check the server connection. Castboard will retry.'}
 };
 
 export function spotifyTile({data, options, bounds}) {
@@ -23,7 +25,7 @@ export function spotifyTile({data, options, bounds}) {
     ...(options.showControls !== false ? {detail:{
       title:'Spotify', label:'Open Spotify', minWidth:240, minHeight:216, state:{page:'now'}, render:spotifyRemote
     }} : {}),
-    lines: [{kind:'small', text:shorten(ready ? data.title || 'Nothing playing' : problems[data.status] || 'Spotify unavailable', limit)}]
+    lines: [{kind:'small', text:shorten(ready ? data.title || 'Nothing playing' : problems[data.status]?.tile || 'Unavailable', limit)}]
   };
 }
 
@@ -77,7 +79,7 @@ async function spotifyRemote({state, width, height, read, register, style}) {
   if (data.status !== 'ready' || !data.controllable || data.stale) {
     heading('Spotify',data.device || 'Disconnected');
     box('status',gap,70,width-2*gap,height-80,{state:'unavailable',
-      lines:[line(problems[data.status] || 'Playback unavailable')]});
+      lines:[line(problems[data.status]?.help || 'Playback unavailable')]});
     return panels;
   }
 

@@ -14,11 +14,21 @@ export function createDemo(config) {
   let track = 0, playing = true, volume = 34, shuffle = false, repeat = 'off', progressMs = 74000;
   return {
     async getData({url} = {}) {
+      const device = config.deviceName || 'Local speakers';
+      // Each tab walks the sample independently. A poll never advances it.
+      if (config.demoRecovery) {
+        const step = url?.searchParams.get('sampleStep');
+        if (step !== 'ready') {
+          const linked = step === 'unavailable';
+          return {device, demo:true, controllable:false, playing:false,
+            status:linked ? 'unavailable' : 'auth', nextSample:linked ? 'ready' : 'unavailable'};
+        }
+      }
       const song = mixes[track];
       const list = url?.searchParams.get('playlists') === '1';
       return {
         title:song.title, artist:song.artist, album:song.name, artworkUrl:null,
-        device:config.deviceName || 'Local speakers', playing, progressMs, durationMs:218000,
+        device, playing, progressMs, durationMs:218000,
         volume, shuffle, repeat, status:'ready', controllable:true, canVolume:true, demo:true,
         updatedAt:new Date().toISOString(),
         ...(list ? {playlists:mixes.map(({id,name}) => ({id,name})), nextOffset:null} : {})

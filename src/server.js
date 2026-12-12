@@ -183,7 +183,10 @@ export async function createApp(options = {}) {
       entry.failure = null;
       entry.value = value;
       if (snapshot) await snapshot.save(value,entry.success).catch(()=>{entry.failure='cache write';});
-      entry.expiresAt = Date.now() + cacheMs;
+      // A paired screen can retry as soon as the account or speaker returns.
+      // Spotify's own rate-limit backoff still applies inside the provider.
+      entry.expiresAt = settings.provider === 'spotify-connect' && value?.status !== 'ready'
+        ? 0 : Date.now() + cacheMs;
       if (settings.maxAgeMs && value?.observedAt) entry.expiresAt=Math.min(entry.expiresAt,Date.parse(value.observedAt)+settings.maxAgeMs);
       return value;
     }).catch(async error => {
