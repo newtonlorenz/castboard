@@ -82,6 +82,18 @@ Use Connections at `/setup` to inspect configured plugins, test data connections
 
 In Studio, drag and resize panels, switch screen types, edit plugin options, and tune fonts, colors, spacing, borders, corners, shadows, and per-panel overrides. **Save changes** validates and atomically writes the configuration; open displays pick up the design within five seconds.
 
+### Try the Ambient gallery without a device
+
+Want to see a dashboard before connecting anything? From the repository directory, run the bundled gallery with demo data instead of the starter configuration:
+
+```sh
+demo_dir=$(mktemp -d)
+cp examples/ambient/castboard.config.json "$demo_dir/castboard.config.json"
+CASTBOARD_CONFIG="$demo_dir/castboard.config.json" npm start
+```
+
+Open [the gallery](http://127.0.0.1:8787/) or try the [calendar](http://127.0.0.1:8787/screens/calendar) and [weather](http://127.0.0.1:8787/screens/weather) as standalone displays. No account, API key, or Cast device is needed. The gallery listens only on this computer; your regular Castboard configuration stays untouched. If another Castboard is already running on port 8787, change `server.port` in the copied file before starting and use that port in the browser. Stop the demo with Ctrl+C.
+
 ## Plugins belong in admin
 
 Prefer to configure it through an AI assistant? The local [Castboard MCP](docs/MCP.md)
