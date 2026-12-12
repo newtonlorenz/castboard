@@ -216,10 +216,17 @@ test('maker demo reads subsequent local edits, reports malformed input and recov
     const {sources} = await (await fetch(base + '/api/admin/health')).json();
     return sources.find(source => source.id === 'readings').failure;
   };
-  assert.ok((await read()).status >= 400);
+  const expectFailure = async code => {
+    const response = await read();
+    assert.equal(response.status,502);
+    const body = await response.json();
+    assert.equal(body.error.code,code);
+    assert.doesNotMatch(JSON.stringify(body),/private-marker|fixture\.json|cb-maker-|quotes and brackets|read permissions/);
+  };
+  await expectFailure('SOURCE_FILE_UNAVAILABLE');
   assert.match(await failure(), /read permissions/);
   await fs.writeFile(input, '{"private-marker"');
-  assert.ok((await read()).status >= 400);
+  await expectFailure('INVALID_SOURCE_JSON');
   assert.match(await failure(), /Invalid JSON/);
   const check = await fetch(base + '/api/admin/setup/test-plugin', {
     method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({pluginId:'readings'})
@@ -232,7 +239,7 @@ test('maker demo reads subsequent local edits, reports malformed input and recov
   await fs.writeFile(input,'{"room":{"temperature":0}}');
   assert.equal((await (await read()).json()).data.metrics[0].value,0);
   await fs.writeFile(input,'{}');
-  assert.ok((await read()).status>=400);
+  await expectFailure('PROVIDER_ERROR');
   assert.match(await failure(), /field 1.*missing/);
   await fs.writeFile(input, '{"room":{"temperature":"private-marker"}}');
   assert.ok((await read()).status >= 400);
@@ -314,6 +321,8 @@ test('refresh preserves observation age and keeps the previous export on failure
 test('the room sample is temporary, bounded and only writable from the demo origin', {timeout:15000},async t => {
   const dir = await temporary(t);
   const normal = await fixture(t,dir);
+  const unreadable = await normal.get('/api/plugins/sensor/data');
+  assert.equal((await unreadable.json()).error.code,'PROVIDER_ERROR');
   for (const route of ['/admin/maker','/admin/maker.js','/admin/maker.css','/api/admin/maker']) {
     assert.equal((await normal.get(route)).status,404,route);
   }

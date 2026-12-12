@@ -27,7 +27,9 @@ export async function requestJson(input, init = {}, timeoutMs = 12000) {
 export async function getPluginData(id, parameters = {}, signal) {
   const query = new URLSearchParams(parameters);
   const { response, payload } = await requestJson(`/api/plugins/${encodeURIComponent(id)}/data${query.size ? `?${query}` : ''}`, { cache: 'no-store', signal }, 30000);
-  if (!response.ok || !payload.ok) throw new Error(payload.error?.message || `Unable to load ${id}`);
+  if (!response.ok || !payload.ok) {
+    throw Object.assign(new Error(payload.error?.message || `Unable to load ${id}`), {code:payload.error?.code});
+  }
   return payload.data;
 }
 
@@ -171,7 +173,7 @@ export function displayRotation({ element, context, enabled, seconds, advance, r
 
 // Data panels share page behavior while owning their content and typography.
 export function mountPagedRecords({element,config,context,field,name,rowHeight,renderItem,renderError,select=items=>items}) {
-  let items=[],index=0,count=1,error='',demo=false,size='',freshness='';
+  let items=[],index=0,count=1,error=null,demo=false,size='',freshness='';
   element.classList.add('record-display');
   const render=()=>{
     const active=element.querySelector('button:focus')?.dataset.step;
@@ -181,7 +183,9 @@ export function mountPagedRecords({element,config,context,field,name,rowHeight,r
     count=Math.max(1,Math.ceil(visible.length/capacity));index=Math.min(index,count-1);
     const status = error ? 'Source unavailable' : freshness || (demo ? 'Sample data' : '');
     const content = visible.length ? visible.slice(index*capacity,(index+1)*capacity).map(renderItem).join('')
-      : error && renderError ? renderError() : `<p>${escapeHtml(error || 'No items to display')}</p>`;
+      : error && renderError ? renderError(error.code)
+      : error ? '<p>Content unavailable. Check the source in Plugins. Retrying automatically.</p>'
+      : '<p>No items to display</p>';
     const controls = config.showControls !== false && count > 1
       ? `<nav class="display-pages" aria-label="${escapeHtml(name)} pages" data-castboard-ui="local"><button type="button" data-step="-1" ${index===0?'disabled':''}>Previous</button><span>${index+1} / ${count}</span><button type="button" data-step="1" ${index===count-1?'disabled':''}>Next</button></nav>` : '';
     element.innerHTML = title(config.title || name, status) + `<div class="record-content">${content}</div>` + controls;
@@ -197,13 +201,13 @@ export function mountPagedRecords({element,config,context,field,name,rowHeight,r
       items = data[field];
       freshness = data.stale || element.dataset.freshness === 'stale' ? staleLabel(data) : '';
       demo = data.demo === true;
-      error = '';
-    } catch {
+      error = null;
+    } catch (cause) {
       items = [];
       freshness = '';
       element.classList.remove('widget-stale');
       element.dataset.freshness = 'unavailable';
-      error = 'Content unavailable. Check the source in Plugins. Retrying automatically.';
+      error = {code:cause?.code};
     }
     render();
   }, (config.refreshSeconds || 60) * 1000);

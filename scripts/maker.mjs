@@ -96,7 +96,11 @@ if (command === 'create-connector') {
     config.screens.tiny.appearance = {...config.screens.paper.appearance, radius:0, borderWidth:0, shadow:'none'};
     config.screens.tiny.title = 'Tiny e-ink';
     await writeConfigAtomic(configPath,config);
-    const app = await createApp({configPath,env:{}, makerSample:command === 'demo' ? sample : null});
+    const app = await createApp({
+      configPath, env:{},
+      makerSample:command === 'demo' ? sample : null,
+      makerFileHints:command === 'demo' && Boolean(sample || live)
+    });
     const scenes = createNativeScenes({getConfig:()=>app.config,getPlugin:id=>app.plugins.find(p=>p.id===id),
       getScreenType:id=>app.screenTypes.find(t=>t.id===id),read:id=>app.plugins.find(p=>p.id===id).getData()});
     const scene = await scenes.scene('preview',{screenId:'small',width:320,height:240,refreshMs:30000,touch:false});

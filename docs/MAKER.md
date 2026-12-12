@@ -46,7 +46,7 @@ npm run demo -- my-sensor my-sensor/fixture.json
 
 The sample stays in this tab. The builder sends no requests during preview and keeps the sample out of saved drafts. Added paths, labels and units become part of the draft. Use made-up keys and values without credentials. **Clear sample** removes the preview and leaves the mapping intact. **Use example** loads a room sensor. The builder accepts up to 64 KiB of sample JSON and lists the first 24 available numeric or null fields. For longer inputs, make a smaller representative sample or edit the mapping directly.
 
-To try recovery, save `{}` in the input file. Open **Diagnostics** after a screen polls. Follow **Configure readings** to check field 1. Restore the input and wait up to 15 seconds for the next screen poll. A missing or malformed input file at startup also recovers this way. An invalid recipe must be fixed before launching.
+To try recovery, save `{}` in the input file. Open **Diagnostics** after a screen polls. Follow **Configure readings** to check field 1. Restore the input and wait up to 15 seconds for the next screen poll. If a screen says **Can’t read file**, check that the path printed in the terminal points to a file you can open. For **Invalid JSON**, check quotes, commas and brackets in the input file. Save the correction and leave the screens open. The next poll replaces the hint with your reading. An invalid recipe must be fixed before launching.
 
 Stop the gallery with Ctrl+C. Verify both files from the checkout root.
 

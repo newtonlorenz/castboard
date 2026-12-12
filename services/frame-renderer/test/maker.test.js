@@ -313,3 +313,40 @@ test('tiny monochrome captures retain the status and the reading for stale and m
     else assert.deepEqual(scene.panels[0].lines,[{text:'No reading',kind:'muted'}]);
   }
 });
+
+test('file demo explains missing and malformed input in place, then clears the hint on recovery', options, async t => {
+  const {context, page, file, link} = await gallery(t);
+  await fs.unlink(file);
+  await page.clock.install();
+  const presets = [['office',1920,1080], ['kitchen',1024,600], ['tiny',200,200]];
+  const screens = await Promise.all(presets.map(async ([name,width,height],index) => {
+    const screen = index ? await context.newPage() : page;
+    screen.setDefaultTimeout(5000);
+    await screen.setViewportSize({width,height});
+    await screen.goto(link(name));
+    return screen.locator('.record-display');
+  }));
+  async function checkHint(title, advice) {
+    for (const panel of screens) {
+      const hint = panel.locator('.metric-unavailable');
+      await hint.getByText(title,{exact:true}).waitFor();
+      assert.deepEqual(await hint.locator('span').allTextContents(),[advice,'Retries every 15s']);
+      assert.doesNotMatch(await panel.innerText(),/private-marker|source\.json|°C/);
+      assert.equal(await panel.getAttribute('data-freshness'),'unavailable');
+      assert.ok(await panel.locator('.record-content').evaluate(el =>
+        el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight));
+    }
+  }
+  await checkHint('Can’t read file','Check the file path and read permissions.');
+  await fs.writeFile(file,'{"private-marker":');
+  await page.clock.fastForward(16000);
+  await checkHint('Invalid JSON','Check commas, quotes and brackets.');
+  await fs.writeFile(file,'{"room":{"temperature":0}}');
+  await page.clock.fastForward(16000);
+  for (const panel of screens) {
+    await panel.getByText('0 °C',{exact:true}).waitFor();
+    assert.equal(await panel.getAttribute('data-freshness'),'live');
+    assert.equal(await panel.locator('.metric-unavailable').count(),0);
+    assert.doesNotMatch(await panel.innerText(),/Source unavailable|Invalid JSON|Can’t read file/);
+  }
+});

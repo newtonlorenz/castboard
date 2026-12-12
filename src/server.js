@@ -674,8 +674,15 @@ export async function createApp(options = {}) {
         } catch (error) {
           if (error.statusCode) throw error;
           context.logger.error(`[${req.method}] ${url.pathname}:`, error.message);
-          if (!res.headersSent) return jsonResponse(res, 502, { error: { code: 'PROVIDER_ERROR', message: `${plugin.name} provider is unavailable` } });
-          return res.destroy(error);
+          if (res.headersSent) return res.destroy(error);
+          // Only the local maker demo explains file errors on screen. Never
+          // forward provider messages, paths or fragments of malformed input.
+          const explain = options.makerFileHints && id === 'readings' && operation === 'data' &&
+            runtimeConfig.plugins[id]?.provider === 'file-json' && authorizeAdmin(req, runtimeConfig) &&
+            ['SOURCE_FILE_UNAVAILABLE', 'INVALID_SOURCE_JSON'].includes(error.code);
+          return jsonResponse(res, 502, {error:{
+            code:explain ? error.code : 'PROVIDER_ERROR', message:`${plugin.name} provider is unavailable`
+          }});
         }
         return jsonResponse(res, 405, { error: { code: 'METHOD_NOT_ALLOWED', message: 'Operation is not supported by this plugin' } });
       }
