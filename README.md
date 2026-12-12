@@ -47,9 +47,11 @@ Most smart-display dashboards make you choose between a polished but rigid produ
 
 ## Try your first connector
 
-With Node.js 22+ run `npm run demo` from the checkout. Open the printed loopback links, edit **readings** in Plugins, save and watch the same sample on Office, Kitchen and Small. The temporary gallery leaves your usual configuration alone. See the [maker guide](docs/MAKER.md) for offline fixtures, native previews, permissions and cloud sources.
+Run `npm run demo` with Node.js 22+ and open **Start here**. Enter `0` and choose **Send reading**. Desktop, Kitchen and Tiny e-ink should all show **0 °C**. Try **Make stale**, **Remove field** and **Send null** to see how each display handles old, missing and unknown data. The [five-minute lab](docs/MAKER.md#five-minute-lab) runs locally with a temporary sample and needs no accounts or hardware.
 
 Want to use your own JSON? [Build a mapping in the browser](docs/MAKER.md#build-a-mapping-in-the-browser) from a synthetic sample. Pick numeric fields, name them and download a reusable recipe. Try the [printer example](examples/connectors/README.md) to see how zero progress and an unknown finish time look on different displays.
+
+For a 320 × 240 touchscreen, [practice reconnecting a speaker](docs/SPOTIFY-REMOTE.md#practice-reconnecting) with `npm run demo:spotify -- --recovery`. It runs locally with simulated playback.
 
 **Plugins → Recipes** lets you inspect ten signed data mappings and add a sample without running third-party JavaScript. [Browse the recipe source](catalog/recipes.json) or try `npm run catalog -- list`. The optional [account and display guide](docs/MAKER.md) covers OAuth, paired browsers, offline retention and hardware previews.
 
@@ -153,7 +155,7 @@ The starter configuration demonstrates every first-party visual module:
 | Weather | Demo, Open-Meteo, HTTP JSON, file JSON |
 | Solar | Demo, Fronius, HTTP JSON, file JSON |
 | Recovery | Demo, HTTP JSON, file JSON |
-| Spotify | Demo, `spotify_player` CLI, HTTP JSON, file JSON |
+| Spotify | Demo, [Spotify Connect touch remote](docs/SPOTIFY-REMOTE.md), `spotify_player` CLI, HTTP JSON, file JSON |
 | Sonos | Demo, Sonos HTTP bridge, HTTP JSON, file JSON |
 | Stocks | Demo, Alpha Vantage free-key watchlist, HTTP JSON, file JSON |
 | Calendar | Demo, ICS, HTTP JSON, file JSON |
@@ -212,7 +214,9 @@ Castboard validates extension IDs and contracts during startup, serves browser w
 
 ## Spotify with local speakers
 
-Spotify is independent of Sonos. Its native provider uses [`spotify_player`](https://github.com/aome510/spotify-player), which can control Spotify Connect or stream through the audio output of the machine running it. A Spotify Premium account and one-time authentication are required.
+For an ESP32 touchscreen, try `npm run demo:spotify`. Tap the Spotify tile to control simulated playback or choose a playlist. The [Spotify Connect remote](docs/SPOTIFY-REMOTE.md) can target one active speaker by name, including a Sonos room when Spotify exposes it for playback control.
+
+For audio on the Castboard host, the CLI provider uses [`spotify_player`](https://github.com/aome510/spotify-player), which can control Spotify Connect or stream through the audio output of the machine running it. A Spotify Premium account and one-time authentication are required.
 
 ```sh
 # macOS

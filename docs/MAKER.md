@@ -2,15 +2,33 @@
 
 ## Five-minute lab
 
-Use Node.js 22+ and run `npm run demo`. Open the printed link for **readings**. Edit a number, save and open Office, Kitchen and Small. They share the same Metrics copy and poll independently. Studio controls the layout and appearance of each panel. Use a browser for high resolution. The 400 × 300 paper design uses high contrast with no automatic page changes.
+From the checkout root, run `npm run demo` with Node.js 22 or newer. The demo needs no package install, sign-in or physical display.
 
-The gallery uses a temporary configuration, an available loopback port and synthetic sources. Follow the printed links, since Setup may report the original configured port. Stop with Ctrl+C. Copy the printed configuration file to a new project directory to keep changes. Never enter real credentials in the lab.
+1. Open **Start here** from the terminal. The Desktop (1920 × 1080), Kitchen (1024 × 600) and Tiny e-ink (200 × 200) previews all use the same local `room.temperature` measurement.
+2. Enter `0` and choose **Send reading**. Check for **0 °C** on all three. Each screen name opens the running dashboard in a separate tab.
+3. Try the controls below. Choose **Send reading** again to restore a fresh value.
+
+| Control | What changes in the temporary file | What to look for |
+| --- | --- | --- |
+| Make stale | Sets `updatedAt` two hours in the past | The value stays visible with **Stale · 2h ago**. |
+| Remove field | Omits `room.temperature` | **No reading** replaces the number. Open **Diagnostics** for the mapping error. |
+| Send null | Sets `room.temperature` to `null` | **Unknown** appears without a unit. |
+
+The previews reload after a successful edit. Independent tabs poll every 15 seconds. The sample becomes stale after five minutes without a new observation. To start in a particular state, use `npm run demo -- --state stale` with `fresh`, `stale`, `missing` or `unknown`. Only the built-in room demo offers the sample controls. They cannot write to a custom connector.
+
+Use the printed loopback links since Setup may report the configured port. Desktop uses the **office** route. The terminal also links to Small (320 × 240) and Paper (400 × 300). The e-ink preview shows the browser layout. Use the simulator below to check the one-bit pixels.
+
+Stop with Ctrl+C. To keep the built-in gallery, copy the printed configuration and `room-sample.json` together into a new project directory. Keep real credentials out of the lab.
 
 ### Watch your own JSON
 
-Run `npm run create-connector -- my-sensor`, then `npm run demo -- my-sensor my-sensor/fixture.json`. Open the printed screen links. Save `{"room":{"temperature":0}}` in that file. The same panels should read zero within one 15-second polling cycle. Replace the filename with your own JSON and match its keys in recipe.json. Restart to pick up mapping edits. With no input path or when using the optional Wasm conversion the demo starts from a snapshot instead.
+Run `npm run create-connector -- my-sensor`, then `npm run demo -- my-sensor my-sensor/fixture.json`. Open the printed screen links. Save `{"room":{"temperature":0}}` in that file. The same panels should read zero within one 15-second polling cycle. Replace the filename with your own JSON and match its keys in recipe.json. Restart to pick up mapping edits. When you supply a connector directory without an input file, or request a Wasm conversion, the demo uses a snapshot.
 
 For an adoption trial, start from a clean checkout and time the first changed reading on all three screen sizes (target five minutes). Time finding a suitable recipe (two minutes), building a new mapping with a fixture and preview (twenty minutes), and diagnosing a missing field via Diagnostics (five minutes). Count completions without help and record the first point of confusion. These are targets for voluntary tests, with no usage reporting built into the app.
+
+### Try an ESP32 touchscreen
+
+Run `npm run demo:spotify -- --recovery` and open the printed address. Tap **Link account**, then **Check again** twice to simulate sign-in and speaker recovery. Close the player to return to the same four tiles. This [local Spotify demo](SPOTIFY-REMOTE.md#practice-reconnecting) needs no credentials, hardware or audio.
 
 ### Build a mapping in the browser
 
@@ -32,7 +50,7 @@ npm run demo -- my-sensor my-sensor/fixture.json
 
 The sample stays in this tab. The builder sends no requests during preview and keeps the sample out of saved drafts. Added paths, labels and units become part of the draft. Use made-up keys and values without credentials. **Clear sample** removes the preview and leaves the mapping intact. **Use example** loads a room sensor. The builder accepts up to 64 KiB of sample JSON and lists the first 24 available numeric or null fields. For longer inputs, make a smaller representative sample or edit the mapping directly.
 
-To try recovery, save `{}` in the input file. Open **Diagnostics** after a screen polls. Follow **Configure readings** to check field 1. Restore the input and wait up to 15 seconds for the next screen poll. A missing or malformed input file at startup also recovers this way. An invalid recipe must be fixed before launching.
+To try recovery, save `{}` in the input file. Open **Diagnostics** after a screen polls. Follow **Configure readings** to check field 1. Restore the input and wait up to 15 seconds for the next screen poll. If a screen says **Can’t read file**, check that the path printed in the terminal points to a file you can open. For **Invalid JSON**, check quotes, commas and brackets in the input file. Save the correction and leave the screens open. The next poll replaces the hint with your reading. An invalid recipe must be fixed before launching.
 
 Stop the gallery with Ctrl+C. Verify both files from the checkout root.
 
@@ -79,9 +97,9 @@ The source contract metrics@1 supplies metrics with label, numeric or null value
 
 ## Simulate pixels and test receivers
 
-`npm run preview` prints actual native scene data without installing the renderer. For screenshots, prepare the optional renderer with `npm ci --prefix services/frame-renderer` and set CASTBOARD_CHROMIUM_PATH to an installed Chromium binary or install Playwright Chromium there. Then run `npm run simulate`. The printed directory contains browser PNGs at four sizes, a native scene JSON and approximate text rendering, and the 15,000-byte mono1 frame with a decoded preview. External requests are blocked. The simulator does not reproduce physical panel timing or LVGL fonts.
+`npm run preview` prints actual native scene data without installing the renderer. For screenshots, prepare the optional renderer with `npm ci --prefix services/frame-renderer` and set CASTBOARD_CHROMIUM_PATH to an installed Chromium binary or install Playwright Chromium there. Then run `npm run simulate`. The output directory contains five browser PNGs, a native scene JSON file and an approximate text rendering. Compare `tiny-preview.png` (200 × 200, 5,000 bytes in `tiny.mono1`) with `paper-preview.png` (400 × 300, 15,000 bytes in `paper.mono1`). These previews decode the actual one-bit frames. Try `npm run simulate -- --state missing` or `npm run preview -- --state stale` for repeatable failure cases. External requests are blocked. The simulator does not reproduce physical panel timing or LVGL fonts.
 
-Run `npm run simulate -- examples/connectors/printer-job` to compare the same mapping at each size. The gallery enables **Large readings** in the Metrics panel options. Office and Kitchen show two readings per page alongside a UTC clock. Small has one reading per page and touch controls. The paper preview shows only the first two readings, with no controls or rotation. Put essential fields first, keep labels short and check the decoded frame at its actual size. Native rendering uses text rows and its own font settings.
+Run `npm run simulate -- examples/connectors/printer-job` to compare the same mapping at each size. The gallery enables **Large readings** in the Metrics panel options. Office and Kitchen show two readings per page alongside a UTC clock. Small has one reading per page and touch controls. Paper shows the first two readings and Tiny e-ink shows the first. Both omit controls and rotation. Put essential fields first, keep labels short and check the decoded frame at its actual size. Native rendering uses text rows and its own font settings.
 
 See the [experimental GDEY042T81 example](../receivers/epaper/README.md) and [ESP32 guide](embedded-displays.md). Browser and native support differ. The compatibility check includes linked screens, missing native layouts, native image dependencies and placeholder web pages. Verify images and remote embeds on the actual receiver.
 
@@ -94,13 +112,13 @@ Install **Cloud metrics** and configure one instance per account and provider. S
 | Demo | Offline | Synthetic room temperature |
 | YouTube | Restricted YouTube Data API key and public channel ID. [Channel statistics](https://developers.google.com/youtube/v3/docs/channels) | Views and rounded subscriber count when visible |
 | Google Analytics 4 | Property access, numeric property ID and [analytics.readonly](https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport) token | Yesterday's active users |
-| Spotify | Eligible [developer application](https://developer.spotify.com/personal), user-read-currently-playing scope | Playing indicator only, no playback controls |
+| Spotify Metrics | Eligible [developer application](https://developer.spotify.com/personal), user-read-currently-playing scope | Playing indicator only, no playback controls |
 | Nest | Authorized [SDM chime](https://developers.google.com/nest/device-access/traits/device/doorbell-chime) file from the selected device | Last press UTC time without images |
 
 Use environment references for apiKey, analyticsToken and spotifyToken. For managed OAuth, register the exact loopback callback `http://127.0.0.1:49651/callback`. Use a private absolute CASTBOARD_ACCOUNT_DIR outside the checkout with owner-only permissions. Export these variables in the shell for both login and server processes. Use a dedicated process and account directory per deployment.
 
 - Google Analytics needs CASTBOARD_GA4_CLIENT_ID and CASTBOARD_GA4_CLIENT_SECRET.
-- Spotify uses CASTBOARD_SPOTIFY_CLIENT_ID and PKCE.
+- Spotify uses CASTBOARD_SPOTIFY_CLIENT_ID and PKCE. The [Spotify touch remote](SPOTIFY-REMOTE.md) uses a separate login with playback and playlist access.
 - Google Pub/Sub uses CASTBOARD_PUBSUB_CLIENT_ID and CASTBOARD_PUBSUB_CLIENT_SECRET.
 
 Run `npm run account -- ga4`, `npm run account -- spotify` or `npm run account -- pubsub`. Open the consent link on the same host within five minutes. Check the requested access. For GA4 or Spotify enable **Use the local OAuth account** in the source. Access tokens stay in memory. Refresh tokens rotate in owner-only files, unencrypted at rest. Only one managed account per provider is supported per directory. To disconnect, stop the consuming process, use e.g. `npm run account -- spotify forget` and revoke the grant with the provider.

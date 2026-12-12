@@ -209,14 +209,24 @@ test('maker demo reads subsequent local edits, reports malformed input and recov
   assert.ok(base,log);
   const read=()=>fetch(base+'/api/plugins/readings/data');
   assert.match(log, /Waiting for valid input/);
+  assert.doesNotMatch(log, /Start here/);
+  assert.equal((await fetch(base + '/admin/maker')).status, 404);
+  assert.equal((await fetch(base + '/api/admin/maker', {method:'POST'})).status, 404);
   const failure = async () => {
     const {sources} = await (await fetch(base + '/api/admin/health')).json();
     return sources.find(source => source.id === 'readings').failure;
   };
-  assert.ok((await read()).status >= 400);
+  const expectFailure = async code => {
+    const response = await read();
+    assert.equal(response.status,502);
+    const body = await response.json();
+    assert.equal(body.error.code,code);
+    assert.doesNotMatch(JSON.stringify(body),/private-marker|fixture\.json|cb-maker-|quotes and brackets|read permissions/);
+  };
+  await expectFailure('SOURCE_FILE_UNAVAILABLE');
   assert.match(await failure(), /read permissions/);
   await fs.writeFile(input, '{"private-marker"');
-  assert.ok((await read()).status >= 400);
+  await expectFailure('INVALID_SOURCE_JSON');
   assert.match(await failure(), /Invalid JSON/);
   const check = await fetch(base + '/api/admin/setup/test-plugin', {
     method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({pluginId:'readings'})
@@ -229,7 +239,7 @@ test('maker demo reads subsequent local edits, reports malformed input and recov
   await fs.writeFile(input,'{"room":{"temperature":0}}');
   assert.equal((await (await read()).json()).data.metrics[0].value,0);
   await fs.writeFile(input,'{}');
-  assert.ok((await read()).status>=400);
+  await expectFailure('PROVIDER_ERROR');
   assert.match(await failure(), /field 1.*missing/);
   await fs.writeFile(input, '{"room":{"temperature":"private-marker"}}');
   assert.ok((await read()).status >= 400);
@@ -306,4 +316,77 @@ test('refresh preserves observation age and keeps the previous export on failure
   const saved = await fs.readFile(output);
   await assert.rejects(refresh('invalid'), /valid timestamp/);
   assert.deepEqual(await fs.readFile(output), saved);
+});
+
+test('the room sample is temporary, bounded and only writable from the demo origin', {timeout:15000},async t => {
+  const dir = await temporary(t);
+  const normal = await fixture(t,dir);
+  const unreadable = await normal.get('/api/plugins/sensor/data');
+  assert.equal((await unreadable.json()).error.code,'PROVIDER_ERROR');
+  for (const route of ['/admin/maker','/admin/maker.js','/admin/maker.css','/api/admin/maker']) {
+    assert.equal((await normal.get(route)).status,404,route);
+  }
+  await normal.close();
+  const child = execFile(process.execPath,['scripts/maker.mjs','demo'],{env:{...process.env,TMPDIR:dir,TMP:dir,TEMP:dir}});
+  t.after(() => child.kill());
+  let log = '';
+  for await (const chunk of child.stdout) {
+    log += chunk;
+    if (log.includes('Save a copy')) break;
+  }
+  const base = /^Start here (http:\/\/127\.0\.0\.1:\d+)\/admin\/maker$/m.exec(log)?.[1];
+  assert.ok(base,log);
+  const file = /^Temporary sample (.+)$/m.exec(log)[1];
+  assert.equal(path.dirname(path.dirname(file)),dir);
+  const sample = async () => JSON.parse(await fs.readFile(file,'utf8'));
+  const api = base + '/api/admin/maker';
+  const send = (payload, headers = {}) => fetch(api,{
+    method:'POST', headers:{Origin:base,'Content-Type':'application/json',...headers}, body:JSON.stringify(payload)
+  });
+  const start = await sample();
+  assert.equal(start.room.temperature,21.5);
+  const valid = {temperature:0,state:'fresh'};
+  assert.equal((await send(valid,{Origin:'https://example.invalid'})).status,403);
+  assert.equal((await send(valid,{'Content-Type':'text/plain'})).status,415);
+  assert.equal((await send({...valid,junk:'x'.repeat(300)})).status,413);
+  for (const change of [{path:'other.json'},{temperature:100},{temperature:1.02},{temperature:null},{state:'other'}]) {
+    assert.equal((await send({...valid,...change})).status,422);
+  }
+  assert.deepEqual(await sample(), start);
+  const readings = () => fetch(base + '/api/plugins/readings/data');
+  for (const state of ['fresh','stale','missing','unknown','fresh']) {
+    const response = await send({...valid,state});
+    assert.equal(response.status,200);
+    const {updatedAt} = await response.json();
+    const {room} = await sample();
+    const result = await readings();
+    if (state === 'missing') {
+      assert.deepEqual(room,{});
+      assert.ok(!result.ok);
+    } else {
+      const {data} = await result.json();
+      assert.equal(data.observedAt,updatedAt);
+      assert.equal(data.metrics[0].value,state === 'unknown' ? null : 0);
+      assert.equal(Boolean(data.stale),state === 'stale');
+    }
+  }
+  const plugins = base + '/api/admin/plugins';
+  const {revision} = await (await fetch(plugins)).json();
+  const changed = await fetch(plugins, {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({revision,action:'configure',id:'readings',settings:{path:'new-sample.json'}})
+  });
+  assert.equal(changed.status,200);
+  const before = await sample();
+  assert.equal((await send({...valid,temperature:9})).status,409);
+  assert.deepEqual(await sample(),before);
+  await assert.rejects(fs.stat(path.join(path.dirname(file),'new-sample.json')), {code:'ENOENT'});
+});
+
+test('native room preview selects a scenario without changing explicit recipe inputs', async () => {
+  const run = (...args) => execute(process.execPath,['scripts/maker.mjs','preview',...args]);
+  const {stdout} = await run('--state','unknown');
+  assert.match(stdout,/Room temperature: Unknown/);
+  await assert.rejects(run('--state','invalid'), /Use --state/);
+  await assert.rejects(run('--state','missing','examples/connectors/printer-job'), /Use --state/);
 });

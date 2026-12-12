@@ -44,7 +44,7 @@ The library separates complete display plugins, companion dashboard panels, data
 | Recovery & Wellbeing | Show a wellbeing score from a JSON source. Adjust score thresholds, detail visibility and update timing. | Display plugins | [`recovery`](../plugins/recovery/README.md) |
 | Energy Monitor | Show generation, consumption and grid flow from Fronius or JSON. Choose watts or kilowatts, labels and precision. | Display plugins | [`solar`](../plugins/solar/README.md) |
 | Sonos Player | Show playback and optional controls through a compatible Sonos service. Choose artwork, device labels and update timing. | Display plugins | [`sonos`](../plugins/sonos/README.md) |
-| Spotify Player | Show Spotify playback from the local player CLI or JSON. Choose artwork, device labels and playback controls. | Display plugins | [`spotify`](../plugins/spotify/README.md) |
+| Spotify Player | Show Spotify playback or tap a tiny tile to open a full-screen remote with playlists and controls for one Spotify Connect speaker. | Display plugins | [`spotify`](../plugins/spotify/README.md) |
 | Status Board | Show the reported state of services, devices, rooms or processes. Enter states or connect JSON from your monitoring system. | Display plugins | [`status-board`](../plugins/status-board/README.md) |
 | Markets & Portfolio | Show a ticker watchlist from Alpha Vantage or portfolio positions from JSON. Choose currency, rows and display mode. | Display plugins | [`stocks`](../plugins/stocks/README.md) |
 | Vehicle Status | Show battery, charging and range from Home Assistant or JSON. Choose entities, units, labels and visible measurements. | Display plugins | [`vehicle`](../plugins/vehicle/README.md) |

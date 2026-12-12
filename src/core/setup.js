@@ -42,7 +42,8 @@ const PROVIDERS = {
     'file-json': ['adapter', 'JSON file', 'Read-only playback metadata from a file.'],
   },
   spotify: {
-    demo: ['demo', 'Demo playback', 'Install spotify_player for real playback and local speakers.'],
+    demo: ['demo', 'Demo playback', 'Choose Spotify Connect for a single speaker or spotify_player for host audio.'],
+    'spotify-connect': ['adapter', 'Spotify Connect', 'Authorize spotify-control on the server and select the configured speaker in Spotify. Use a paired display with actions enabled.'],
     'spotify-player': ['ready', 'Spotify CLI', 'Uses spotify_player for metadata, controls, Spotify Connect, and local audio.'],
     'http-json': ['adapter', 'JSON adapter', 'Read-only playback metadata from your endpoint.'],
     'file-json': ['adapter', 'JSON file', 'Read-only playback metadata from a file.'],
@@ -132,6 +133,8 @@ export async function testPluginConnection(plugins, pluginId) {
     try { validateSchema(value, plugin.dataSchema, 'Provider output'); }
     catch { return { ok:false, pluginId, latencyMs: Date.now()-started, message:'Provider responded but its output does not match the data schema.' }; }
     if (value?.stale===true) return {ok:false,pluginId,latencyMs:Date.now()-started,message:'Source responded with stale data. Check updatedAt and the producer.'};
+    const issue = plugin.connectionIssue?.(value);
+    if (issue) return {ok:false,pluginId,latencyMs:Date.now()-started,message:issue};
     const count=plugin.contract==='metrics@1'?value?.metrics?.length:plugin.contract==='status@1'?value?.items?.length:null;
     return { ok: true, pluginId, latencyMs: Date.now() - started, message: 'Provider responded successfully.'+(Number.isInteger(count)?' '+count+' normalized records.':'') };
   } catch (error) {

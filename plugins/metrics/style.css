@@ -28,3 +28,23 @@
 }
 .metrics-large .metric-reading[data-state=normal] .metric-value { color:var(--accent) }
 .metrics-large .metric-value small { color:inherit; letter-spacing:0 }
+
+.metrics-large .widget-head { font-size:clamp(12px, 3.2cqw, 34px) }
+.metrics-large .widget-head small { font-size:1em; letter-spacing:0 }
+.metric-unavailable {
+  display:grid;
+  align-content:center;
+  gap:6px;
+  min-height:100%;
+  color:var(--text);
+  overflow-wrap:anywhere;
+}
+.metric-unavailable strong { font-size:clamp(18px, 10cqw, 104px); line-height:1.15 }
+.metric-unavailable span { font-size:clamp(14px, 4cqw, 44px); color:var(--muted) }
+@container (max-width:250px) {
+  .metrics-large .widget-head:has(small) > span { display:none }
+  .metrics-large .widget-head small { font-size:15px }
+  .metrics-large .metric-reading > strong { line-height:1.2 }
+  .metrics-large .metric-reading:only-child .metric-value { font-size:18cqw; font-weight:550 }
+  .metric-unavailable strong { font-size:26px }
+}

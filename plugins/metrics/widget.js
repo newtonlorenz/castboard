@@ -5,6 +5,19 @@ export function mount(args) {
   const format = new Intl.NumberFormat(undefined, {maximumFractionDigits:args.config.precision ?? 1});
   mountPagedRecords({
     ...args, field:'metrics', name:'Metrics', rowHeight:104,
+    renderError(code) {
+      const interval = escapeHtml(args.config.refreshSeconds || 60);
+      let title = 'No reading';
+      let hint = '';
+      if (code === 'SOURCE_FILE_UNAVAILABLE') {
+        title = 'Can’t read file';
+        hint = 'Check the file path and read permissions.';
+      } else if (code === 'INVALID_SOURCE_JSON') {
+        title = 'Invalid JSON';
+        hint = 'Check commas, quotes and brackets.';
+      }
+      return `<div class="metric-unavailable" role="status"><strong>${title}</strong>${hint ? '<span>' + hint + '</span>' : ''}<span>Retries every ${interval}s</span></div>`;
+    },
     renderItem(item) {
       const unknown = item.value === null;
       const warning = !unknown && (

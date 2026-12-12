@@ -1,3 +1,4 @@
+import {staleLabel} from '../../public/reading-time.js';
 import { createHash } from 'node:crypto';
 import { activeScreen, initialNavigation, interactionLabel, navigate } from '../../public/interaction-model.js';
 import { deviceError, deviceScope } from './devices.js';
@@ -28,40 +29,60 @@ export function createNativeScenes({ getConfig, getPlugin, getScreenType, read, 
     const config = getConfig(), screenId = activeScreen(item.navigation), screen = config.screens[screenId];
     const type = getScreenType(screen.type || 'grid');
     if (!type?.nativeLayout) throw deviceError('This layout needs image mode', 422);
-    const modal = item.navigation.modals.length > 0;
+    const modal = Boolean(item.detail) || item.navigation.modals.length > 0;
     const offset = modal || item.navigation.history.length ? 64 : 0;
     const viewport = { width: device.width, height: device.height - offset };
-    const boxes = await type.nativeLayout(screen, viewport);
-    if (!Array.isArray(boxes) || boxes.length !== screen.panels.length || boxes.length > 100) throw deviceError('The native layout returned invalid panel bounds');
+    const boxes = item.detail ? [] : await type.nativeLayout(screen, viewport);
+    if (!item.detail && (!Array.isArray(boxes) || boxes.length !== screen.panels.length || boxes.length > 100)) throw deviceError('The native layout returned invalid panel bounds');
     const events = new Map(), images = new Map();
-    const panels = await Promise.all(screen.panels.map(async (panel,panelIndex) => {
+    // A detail page is bound to the same panel and display as its tile.
+    // Keep callbacks, pagination and action payloads on the server.
+    const detail = item.detail;
+    const panels = detail ? await detail.render({
+      state:detail.state, width:device.width, height:device.height, style:appearance(screen,detail.panel),
+      read:request => read(detail.panel.plugin,request),
+      register:(key,interaction) => {
+        if (interaction.type !== 'action' && interaction.type !== 'nativeDetail') throw deviceError('Invalid detail event');
+        events.set(key,{interaction:{...interaction,source:detail.panel.plugin},panel:detail.panel});
+      }
+    }) : await Promise.all(screen.panels.map(async (panel,panelIndex) => {
       const plugin = getPlugin(panel.plugin);
       if (!plugin?.nativeView) throw deviceError(`${plugin?.name || panel.plugin} needs image mode`);
       const bounds = boxes.find(box => box.id === panel.id);
       if (!bounds || !['x', 'y', 'width', 'height'].every(key => Number.isFinite(bounds[key])) || bounds.width <= 0 || bounds.height <= 0 || Object.values(bounds).some(value => typeof value === 'number' && Math.abs(value) > 32767)) throw deviceError('The native layout returned invalid panel bounds');
       let result, state = 'live';
-      const options = { ...(plugin.publicConfig?.() || {}), ...panel.options };
+      const defaults = plugin.publicConfig?.() || {};
+      const options = { ...defaults, ...panel.options };
       const bindings = { ...plugin.bindings, ...panel.bindings };
       try {
         const source = panel.source || bindings[options.sourceAlias] || plugin.defaultSource || panel.plugin;
         const data = getPlugin(source)?.getData ? await read(source) : {};
-        result = await plugin.nativeView({ data, options, panel, screen, branding: config.branding || {}, now: new Date(), read: alias => {
+        result = await plugin.nativeView({ data, options, panel, screen, bounds, branding: config.branding || {}, now: new Date(), read: alias => {
           const sourceId=bindings[alias] || alias;
           if (!deviceScope(config,device).plugins.has(sourceId)) throw deviceError('This source is not assigned to the display',403);
           return read(sourceId);
         } });
         if (data?.stale === true && result?.lines) {
           state = 'stale';
-          result = {...result, lines:[{text:'Stale · '+(data.lastSuccess || data.updatedAt || 'previous update'),kind:'small'}, ...result.lines]};
+          result = {...result, lines:[{text:staleLabel(data),kind:'small'}, ...result.lines]};
         }
         if (!result || !Array.isArray(result.lines)) throw new Error('Invalid native view');
       } catch {
-        state = 'unavailable'; result = { title: plugin.name, lines: [{ text: 'Connection unavailable', kind: 'muted' }] };
+        state = 'unavailable';
+        const text = plugin.type === 'metrics' ? 'No reading' : 'Connection unavailable';
+        result = { title: plugin.name, lines: [{ text, kind: 'muted' }] };
       }
       let event;
       if (device.touch && panel.interaction && (panel.interaction.type !== 'action' || device.allowActions)) {
         event = `panel:${panel.id}`;
         events.set(event, { interaction: panel.interaction, panel });
+      }
+      const open = !panel.interaction && device.touch && device.allowActions && defaults.controllable && plugin.action &&
+        (!panel.source || panel.source === panel.plugin) && typeof result.detail?.render === 'function' &&
+        device.width >= result.detail.minWidth && device.height >= result.detail.minHeight;
+      if (open) {
+        event = `panel:${panel.id}`;
+        events.set(event,{interaction:{type:'nativeDetail',state:result.detail.state},detail:result.detail,panel});
       }
       const controls=[];
       for(const [index,control] of (Array.isArray(result.controls)?result.controls:[]).slice(0,8).entries()) {
@@ -97,19 +118,28 @@ export function createNativeScenes({ getConfig, getPlugin, getScreenType, read, 
       }
       return { id: panel.id, bounds: Object.fromEntries(['x', 'y', 'width', 'height'].map(key => [key, Math.round(bounds[key] + (key === 'y' ? offset : 0))])), appearance: appearance(screen, panel), title: boundedText(result.title, 80), state,
         lines: result.lines.slice(0, 40).map(line => ({ text: boundedText(line.text), kind: ['metric', 'body', 'muted', 'small'].includes(line.kind) ? line.kind : 'body' })),
-        ...(event ? { event, label: interactionLabel(panel.interaction, config.screens), ...(panel.interaction.showButton===false?{eventTarget:'panel'}:{}) } : {}),
+        ...(open ? {event,label:boundedText(result.detail.label,80),eventTarget:'panel'} : event ? { event, label: interactionLabel(panel.interaction, config.screens), ...(panel.interaction.showButton===false?{eventTarget:'panel'}:{}) } : {}),
         ...(controls.length ? {controls} : {}), ...(image ? {image} : {}),
       };
     }));
     const navigation = [];
-    if (device.touch && offset) { events.set('back', { interaction: { type: 'back' } }); navigation.push({ event: 'back', label: modal ? 'Close' : 'Back' }); }
+    if (detail) {
+      if (!Array.isArray(panels) || panels.length > 100 || !events.has('back')) throw deviceError('Invalid native detail view');
+      navigation.push({event:'back',label:'Back'});
+      if (item.confirmation) {
+        const updated = events.get(item.confirmation.event);
+        if (!updated || hash(updated.interaction) !== hash(item.confirmation.interaction)) item.confirmation = null;
+      }
+    } else if (device.touch && offset) { events.set('back', { interaction: { type: 'back' } }); navigation.push({ event: 'back', label: modal ? 'Close' : 'Back' }); }
     let confirmation;
     if (item.confirmation) {
       confirmation = { message: item.confirmation.interaction.confirmation, confirmEvent: 'confirm', cancelEvent: 'cancel' };
       events.clear(); events.set('confirm', item.confirmation); events.set('cancel', { interaction: { type: 'cancel' } });
     }
-    const scene = { protocol: 'castboard-scene/1', screenId, title: screen.title || screenId, width: device.width, height: device.height, refreshMs: device.refreshMs, background: screen.appearance?.background || '#07100f', modal, navigation, panels, ...(confirmation ? { confirmation } : {}), ...(item.message ? { message: item.message } : {}) };
-    scene.sceneId = hash({ revision: item.revision, scene });
+    const scene = { protocol: 'castboard-scene/1', screenId, title: detail ? boundedText(detail.title,80) : screen.title || screenId, width: device.width, height: device.height, refreshMs: device.refreshMs, background: screen.appearance?.background || '#07100f', modal, navigation, panels, ...(confirmation ? { confirmation } : {}), ...(item.message ? { message: item.message } : {}) };
+    // Equal or truncated labels can still address distinct private items.
+    const targets = detail ? [...events.values()].map(e => e.interaction.payload) : undefined;
+    scene.sceneId = hash({ revision: item.revision, scene, targets });
     for(const panel of panels)if(panel.image)panel.image.path=`/images/${panel.image.index}?sceneId=${scene.sceneId}`;
     item.scene = scene; item.events = events; item.images=images;
     if (Buffer.byteLength(JSON.stringify(scene)) > 128 * 1024) throw deviceError('The native scene exceeds 128 KiB');
@@ -149,14 +179,18 @@ export function createNativeScenes({ getConfig, getPlugin, getScreenType, read, 
       item.message = null;
       if(interaction.type==='refresh') { /* A data refresh cannot operate a provider. */ }
       else if (body.event === 'cancel') item.confirmation = null;
-      else if (interaction.type === 'action') {
+      else if (interaction.type === 'nativeDetail') {
         if (!device.allowActions) throw deviceError('Actions are disabled for this display', 403);
-        if (interaction.confirmation && body.event !== 'confirm') item.confirmation = target;
+        item.detail = interaction.state ? {...(target.detail || item.detail),panel,state:interaction.state} : null;
+      } else if (interaction.type === 'action') {
+        if (!device.allowActions) throw deviceError('Actions are disabled for this display', 403);
+        if (interaction.confirmation && body.event !== 'confirm') item.confirmation = {...target,event:body.event};
         else {
           item.confirmation = null;
           try {
             await action(interaction.source || panel.source || panel.plugin, { ...interaction.payload, action: interaction.action });
-            item.message = 'Action completed';
+            if (item.detail && interaction.afterSuccess) item.detail.state = interaction.afterSuccess;
+            if (!item.detail) item.message = 'Action completed';
           } catch { item.message = 'Action could not be confirmed. Check the connected service before trying again.'; }
         }
       } else {

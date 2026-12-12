@@ -76,12 +76,12 @@ async function readBytes(req, limit) {
   return Buffer.concat(chunks,size);
 }
 
-async function readBody(req) {
+async function readBody(req, limit = 512 * 1024) {
   const chunks = [];
   let bytes = 0;
   for await (const chunk of req) {
     bytes += chunk.length;
-    if (bytes > 512 * 1024) throw Object.assign(new Error('Request body exceeds 512 KiB'), { statusCode: 413, code: 'BODY_TOO_LARGE' });
+    if (bytes > limit) throw Object.assign(new Error(limit === 512 * 1024 ? 'Request body exceeds 512 KiB' : 'Request body exceeds ' + limit + ' bytes'), { statusCode: 413, code: 'BODY_TOO_LARGE' });
     chunks.push(chunk);
   }
   if (!bytes) return {};
@@ -183,7 +183,10 @@ export async function createApp(options = {}) {
       entry.failure = null;
       entry.value = value;
       if (snapshot) await snapshot.save(value,entry.success).catch(()=>{entry.failure='cache write';});
-      entry.expiresAt = Date.now() + cacheMs;
+      // A paired screen can retry as soon as the account or speaker returns.
+      // Spotify's own rate-limit backoff still applies inside the provider.
+      entry.expiresAt = settings.provider === 'spotify-connect' && value?.status !== 'ready'
+        ? 0 : Date.now() + cacheMs;
       if (settings.maxAgeMs && value?.observedAt) entry.expiresAt=Math.min(entry.expiresAt,Date.parse(value.observedAt)+settings.maxAgeMs);
       return value;
     }).catch(async error => {
@@ -222,7 +225,7 @@ export async function createApp(options = {}) {
     for (const key of reads.keys()) if (key.startsWith(`${id}:`)) reads.delete(key);
     return result;
   }
-  const nativeScenes = createNativeScenes({getConfig:()=>runtimeConfig,getPlugin:id=>byId.get(id),getScreenType:id=>screenTypesById.get(id),read:id=>context.read(id),action:runAction});
+  const nativeScenes = createNativeScenes({getConfig:()=>runtimeConfig,getPlugin:id=>byId.get(id),getScreenType:id=>screenTypesById.get(id),read:context.read,action:runAction});
 
   function adminPayload() {
     return {
@@ -260,6 +263,24 @@ export async function createApp(options = {}) {
       if (!isAllowedApplicationHost(req.headers.host, allowedHosts)) {
         return jsonResponse(res, 421, { error: { code: 'HOST_NOT_ALLOWED', message: 'Request host is not allowed' } });
       }
+      // Explicit runtime capability. A saved dashboard cannot enable the sample writer.
+      if (options.makerSample && ['/admin/maker','/admin/maker.js','/admin/maker.css','/api/admin/maker'].includes(url.pathname)) {
+        if (!authorizeAdmin(req,runtimeConfig)) return jsonResponse(res,403,{ok:false});
+        if (url.pathname !== '/api/admin/maker') {
+          if (req.method !== 'GET') return jsonResponse(res,405,{ok:false});
+          const asset = url.pathname === '/admin/maker' ? 'maker.html' : path.basename(url.pathname);
+          return await sendFile(res,path.join(PUBLIC_DIR,asset));
+        }
+        if (!isDeepStrictEqual(runtimeConfig.plugins.readings, loaded.config.plugins.readings)) {
+          return jsonResponse(res,409,{ok:false});
+        }
+        if (req.method === 'POST') {
+          if (req.headers.origin !== url.origin) return jsonResponse(res,403,{ok:false});
+          if (!acceptsJson(req)) return jsonResponse(res,415,{ok:false});
+          await options.makerSample.send(await readBody(req,256));
+        } else if (req.method !== 'GET') return jsonResponse(res,405,{ok:false});
+        return jsonResponse(res,200,options.makerSample.read());
+      }
       if (runtimeConfig.admin?.enabled !== false && req.method === 'GET') {
         if (url.pathname === '/admin/recipes.js') return await sendFile(res, path.join(ROOT, 'src/core/recipes.js'));
         if (url.pathname === '/admin/recipe-preview.js') return await sendFile(res, path.join(PUBLIC_DIR, 'recipe-preview.js'));
@@ -288,7 +309,12 @@ export async function createApp(options = {}) {
       if (paired && (['/api/runtime-config','/api/config','/api/client-status'].includes(url.pathname) || url.pathname.startsWith('/api/plugins/'))) {
         if (!viewer) return jsonResponse(res,401,{error:{message:'Pair this browser at /admin/pair'}});
         if (req.method==='GET' && ['/api/config','/api/runtime-config'].includes(url.pathname)) {
-          return jsonResponse(res,200,devicePublicConfig(runtimeConfig,publicConfig,viewer));
+          const scoped = devicePublicConfig(runtimeConfig,publicConfig,viewer);
+          for (const plugin of scoped.plugins) {
+            const grants = runtimeConfig.plugins[plugin.id]?.browserGrants;
+            if (plugin.config.controllable && grants && !grants.includes('action')) plugin.config.controllable = false;
+          }
+          return jsonResponse(res,200,scoped);
         }
       }
       if (req.method==='GET' && url.pathname==='/api/admin/inspector' && authorizeAdmin(req,runtimeConfig)) return jsonResponse(res,200,publicConfig);
@@ -637,6 +663,16 @@ export async function createApp(options = {}) {
           return jsonResponse(res,403,{error:{message:'Not assigned to this display'}});
         }
         const grants = runtimeConfig.plugins[id]?.browserGrants;
+        // A Connect grant covers private playlists and playback. Do not
+        // inherit an open dashboard's public browser access for this source.
+        if (runtimeConfig.plugins[id]?.provider === 'spotify-connect') {
+          const display = deviceMatch ? runtimeConfig.devices[deviceMatch[1]] : viewer;
+          const privateList = url.searchParams.get('playlists') === '1';
+          const readOnly = !deviceMatch && grants && !grants.includes('action');
+          if (!display || (privateList && (readOnly || !display.touch || !display.allowActions))) {
+            return jsonResponse(res,403,{error:{message:'Pair a display with Spotify controls enabled'}});
+          }
+        }
         if (!deviceMatch && grants && !grants.includes(operation)) {
           return jsonResponse(res,403,{error:{message:'This operation is disabled on browser displays'}});
         }
@@ -656,8 +692,15 @@ export async function createApp(options = {}) {
         } catch (error) {
           if (error.statusCode) throw error;
           context.logger.error(`[${req.method}] ${url.pathname}:`, error.message);
-          if (!res.headersSent) return jsonResponse(res, 502, { error: { code: 'PROVIDER_ERROR', message: `${plugin.name} provider is unavailable` } });
-          return res.destroy(error);
+          if (res.headersSent) return res.destroy(error);
+          // Only the local maker demo explains file errors on screen. Never
+          // forward provider messages, paths or fragments of malformed input.
+          const explain = options.makerFileHints && id === 'readings' && operation === 'data' &&
+            runtimeConfig.plugins[id]?.provider === 'file-json' && authorizeAdmin(req, runtimeConfig) &&
+            ['SOURCE_FILE_UNAVAILABLE', 'INVALID_SOURCE_JSON'].includes(error.code);
+          return jsonResponse(res, 502, {error:{
+            code:explain ? error.code : 'PROVIDER_ERROR', message:`${plugin.name} provider is unavailable`
+          }});
         }
         return jsonResponse(res, 405, { error: { code: 'METHOD_NOT_ALLOWED', message: 'Operation is not supported by this plugin' } });
       }
@@ -711,7 +754,7 @@ export async function createApp(options = {}) {
         const entry=screenRequests[screen] ||= {count:0}; entry.count += 1; entry.lastRequestAt=new Date().toISOString(); entry.remoteAddress=clientAddress(req);
         return await sendFile(res, path.join(PUBLIC_DIR, 'index.html'));
       }
-      if (req.method === 'GET' && /^\/(app|widget-kit|text-widget|interaction-model|interaction-runtime)\.js$/.test(url.pathname)) return await sendFile(res, path.join(PUBLIC_DIR, url.pathname.slice(1)), true);
+      if (req.method === 'GET' && /^\/(app|widget-kit|reading-time|text-widget|interaction-model|interaction-runtime)\.js$/.test(url.pathname)) return await sendFile(res, path.join(PUBLIC_DIR, url.pathname.slice(1)), true);
       if (req.method === 'GET' && url.pathname === '/schema-fields.js') return await sendFile(res, path.join(PUBLIC_DIR, 'schema-fields.js'), true);
       if (req.method === 'GET' && url.pathname === '/styles.css') return await sendFile(res, path.join(PUBLIC_DIR, 'styles.css'), true);
       if (req.method === 'GET' && url.pathname === '/assets/castboard-logo.png') return await sendFile(res, path.join(PUBLIC_DIR, 'assets', 'castboard-logo.png'), true);

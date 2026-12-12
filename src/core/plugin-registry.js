@@ -6,7 +6,7 @@ import { readPluginManifest, privateField } from './plugin-admin.js';
 import {validatePluginConnections} from './plugin-connections.js';
 
 const VALID_ID = /^[a-z][a-z0-9-]*$/;
-const OPTIONAL_HOOKS = ['publicConfig', 'getData', 'action', 'stream', 'handleRequest', 'dispose', 'nativeView'];
+const OPTIONAL_HOOKS = ['publicConfig', 'getData', 'action', 'stream', 'handleRequest', 'dispose', 'nativeView', 'connectionIssue'];
 
 function validateDescriptor(plugin, id) {
   if (!plugin || plugin.id !== id || !VALID_ID.test(plugin.id)) throw new Error(`Plugin ID mismatch in ${id}`);
