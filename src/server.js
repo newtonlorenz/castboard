@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import {openCatalog} from './core/catalog.js';
-import {mapMetrics, validateMetricsRecipe} from './core/recipes.js';
+import {mapMetrics, validateMetricsRecipe, MappingError} from './core/recipes.js';
 import {isDeepStrictEqual} from 'node:util';
 import {browserSessions} from './core/browser-sessions.js';
 import {snapshots,pruneSnapshots} from './core/snapshots.js';
@@ -97,6 +97,17 @@ async function readBody(req) {
   return body;
 }
 
+function sourceFailure(error) {
+  if (error instanceof MappingError) return error.message;
+  if (error?.code === 'SOURCE_FILE_UNAVAILABLE') return 'Source file unavailable. Check the path and read permissions.';
+  if (error?.code === 'INVALID_SOURCE_JSON') return 'Invalid JSON file. Check commas, quotes and brackets.';
+  const message = error?.message;
+  if (/timeout|timed out/i.test(message)) return 'timeout';
+  if (/401|403/.test(message)) return 'authorization';
+  if (/429/.test(message)) return 'quota';
+  return 'provider or schema';
+}
+
 function acceptsJson(req) {
   return String(req.headers['content-type'] || '').split(';', 1)[0].trim().toLowerCase() === 'application/json';
 }
@@ -176,7 +187,7 @@ export async function createApp(options = {}) {
       if (settings.maxAgeMs && value?.observedAt) entry.expiresAt=Math.min(entry.expiresAt,Date.parse(value.observedAt)+settings.maxAgeMs);
       return value;
     }).catch(async error => {
-      entry.failure = /timeout|timed out/i.test(error?.message) ? 'timeout' : /401|403/.test(error?.message) ? 'authorization' : /429/.test(error?.message) ? 'quota' : 'provider or schema';
+      entry.failure = sourceFailure(error);
       const ttl = settings?.staleMs;
       if (!entry.success && snapshot) {
         const saved=await snapshot.read().catch(()=>null);
@@ -248,6 +259,10 @@ export async function createApp(options = {}) {
       const allowedHosts = [...(runtimeConfig.server.allowedHosts || []), ...(publicHostname ? [publicHostname] : [])];
       if (!isAllowedApplicationHost(req.headers.host, allowedHosts)) {
         return jsonResponse(res, 421, { error: { code: 'HOST_NOT_ALLOWED', message: 'Request host is not allowed' } });
+      }
+      if (runtimeConfig.admin?.enabled !== false && req.method === 'GET') {
+        if (url.pathname === '/admin/recipes.js') return await sendFile(res, path.join(ROOT, 'src/core/recipes.js'));
+        if (url.pathname === '/admin/recipe-preview.js') return await sendFile(res, path.join(PUBLIC_DIR, 'recipe-preview.js'));
       }
       if (runtimeConfig.admin?.enabled!==false && req.method==='GET' && ['/admin/catalog','/admin/catalog.js'].includes(url.pathname)) {
         return await sendFile(res,path.join(PUBLIC_DIR,url.pathname.endsWith('.js')?'catalog.js':'catalog.html'));

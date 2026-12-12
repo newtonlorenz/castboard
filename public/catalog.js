@@ -1,3 +1,4 @@
+import {inlineMetrics} from './recipes.js';
 const status=document.querySelector('[role=status]');
 const main=document.querySelector('main');
 const search=document.querySelector('input');
@@ -34,7 +35,7 @@ async function load(){
       const button=add(card,'button','Add sample to Plugins');
       button.onclick=async()=>{
         button.disabled=true;
-        const value={type:'metrics',provider:'inline',displayName:entry.title,metrics:entry.metrics,recipe:entry.recipe};
+        const value={type:'metrics',provider:'inline',displayName:entry.title,metrics:inlineMetrics(entry.metrics),recipe:entry.recipe};
         try {
           const result=await request('configuration',{revision,dryRun:false,operations:[{op:'set',path:'/plugins/'+id,value}]});
           if(result.applied)location.assign('/admin/plugins?plugin='+id);

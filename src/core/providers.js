@@ -16,7 +16,7 @@ export function validateProviderConfig(pluginId, config, providers) {
 }
 
 export async function readTextFile(filePath, maxBytes = MAX_PROVIDER_BYTES) {
-  const file = await fs.open(filePath, 'r').catch(() => { throw new Error('Provider file cannot be opened. Check its path and permissions.'); });
+  const file = await fs.open(filePath, 'r').catch(() => { throw Object.assign(new Error('Provider file cannot be opened. Check its path and permissions.'), {code:'SOURCE_FILE_UNAVAILABLE'}); });
   try {
     // Bound allocation even when a file grows after the stat or is a special file.
     const data = Buffer.alloc(maxBytes + 1);
@@ -121,7 +121,12 @@ export async function readJsonSource(config, context) {
   if (config.provider === 'file-json') {
     if (!config.path) throw new Error('file-json provider requires path');
     const filePath = path.resolve(context.configDir, config.path);
-    return JSON.parse(await readTextFile(filePath));
+    const text = await readTextFile(filePath);
+    try { return JSON.parse(text); }
+    catch {
+      // JSON.parse can include part of the private file in the syntax error.
+      throw Object.assign(new Error('The source file contains invalid JSON. Check commas, quotes and brackets.'), {code:'INVALID_SOURCE_JSON'});
+    }
   }
   throw new Error(`Unsupported JSON provider: ${config.provider}`);
 }
