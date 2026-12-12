@@ -197,6 +197,7 @@ test('maker demo reads subsequent local edits, reports malformed input and recov
   const target=path.join(dir,'source');
   const input=path.join(target,'fixture.json');
   await execute(process.execPath,['scripts/maker.mjs','create-connector',target]);
+  await fs.unlink(input); // Producer has not started yet.
   const child=execFile(process.execPath,['scripts/maker.mjs','demo',target,input],{env:{...process.env,TMPDIR:dir}});
   t.after(()=>child.kill());
   let log='';
@@ -207,11 +208,102 @@ test('maker demo reads subsequent local edits, reports malformed input and recov
   const base=/Gallery (http:\/\/127\.0\.0\.1:\d+)/.exec(log)?.[1];
   assert.ok(base,log);
   const read=()=>fetch(base+'/api/plugins/readings/data');
-  assert.equal((await read()).status,200);
+  assert.match(log, /Waiting for valid input/);
+  const failure = async () => {
+    const {sources} = await (await fetch(base + '/api/admin/health')).json();
+    return sources.find(source => source.id === 'readings').failure;
+  };
+  assert.ok((await read()).status >= 400);
+  assert.match(await failure(), /read permissions/);
+  await fs.writeFile(input, '{"private-marker"');
+  assert.ok((await read()).status >= 400);
+  assert.match(await failure(), /Invalid JSON/);
+  const check = await fetch(base + '/api/admin/setup/test-plugin', {
+    method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({pluginId:'readings'})
+  });
+  assert.equal(check.status, 200);
+  const result = await check.json();
+  assert.equal(result.ok, false);
+  assert.match(result.message, /invalid JSON/);
+  assert.doesNotMatch(result.message, /private-marker/);
   await fs.writeFile(input,'{"room":{"temperature":0}}');
   assert.equal((await (await read()).json()).data.metrics[0].value,0);
   await fs.writeFile(input,'{}');
   assert.ok((await read()).status>=400);
+  assert.match(await failure(), /field 1.*missing/);
+  await fs.writeFile(input, '{"room":{"temperature":"private-marker"}}');
+  assert.ok((await read()).status >= 400);
+  assert.match(await failure(), /field 1.*number or null/);
+  assert.doesNotMatch(await failure(), /private-marker|Room temperature/);
   await fs.writeFile(input,'{"room":{"temperature":23}}');
   assert.equal((await (await read()).json()).data.metrics[0].value,23);
+  assert.equal(await failure(), null);
+});
+
+test('invalid Metrics recipes leave the saved configuration, revision and native reading intact', async t => {
+  const dir = await temporary(t);
+  const {app, get, post, base} = await fixture(t, dir);
+  await fs.writeFile(path.join(dir, 'sample.json'), JSON.stringify({room:{temperature:0}}));
+  const recipe = JSON.parse(await fs.readFile('examples/connectors/room-temperature/recipe.json'));
+  const api = '/api/admin/plugins';
+  const revision = async () => (await (await get(api)).json()).revision;
+  const configure = async settings => post(api, {revision:await revision(), action:'configure', id:'sensor', settings});
+  assert.equal((await configure({recipe})).status, 200);
+  const saved = await fs.readFile(app.configPath, 'utf8');
+  const current = await revision();
+  const invalid = {...recipe, fields:[...recipe.fields, {label:'Private sample', path:'room..temperature'}]};
+  const rejected = await configure({recipe:invalid, displayName:'Do not apply'});
+  assert.equal(rejected.status, 422);
+  const {error} = await rejected.json();
+  assert.match(error.message, /recipe.*field 2.*path/i);
+  assert.doesNotMatch(error.message, /Private sample|room\.\.temperature/);
+
+  for (const dryRun of [true, false]) {
+    const response = await fetch(base + '/api/admin/configuration', {
+      method:'PATCH', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({revision:current, dryRun, operations:[
+        {op:'set', path:'/plugins/sensor/recipe/version', value:'2.0.0'}
+      ]})
+    });
+    assert.equal(response.status, 422);
+    assert.match((await response.json()).error.message, /1\.x\.x/);
+  }
+  assert.equal(await revision(), current);
+  assert.equal(await fs.readFile(app.configPath, 'utf8'), saved);
+  const scene = await (await get('/api/devices/desk/scene', {Authorization:'Bearer '+key})).json();
+  assert.equal(scene.panels[0].state, 'live');
+  assert.match(scene.panels[0].lines[0].text, /Room temperature: 0\.0/);
+
+  // Configuration validation must work offline. Test connection reads the payload separately.
+  await fs.unlink(path.join(dir, 'sample.json'));
+  assert.equal((await configure({recipe:{...recipe, version:'1.1.0'}})).status, 200);
+  assert.equal((await post(api, {revision:await revision(), action:'configure', id:'sensor', clear:['recipe']})).status, 200);
+  await fs.writeFile(path.join(dir, 'sample.json'), JSON.stringify({metrics:[{label:'Direct', value:1}]}));
+  assert.equal((await (await get('/api/plugins/sensor/data')).json()).data.metrics[0].value, 1);
+});
+
+test('refresh preserves observation age and keeps the previous export on failure', async t => {
+  const dir = await temporary(t);
+  const target = path.join(dir,'source');
+  const input = path.join(target,'fixture.json');
+  const output = path.join(target,'metrics.json');
+  await execute(process.execPath,['scripts/maker.mjs','create-connector',target]);
+  const {createPlugin} = await import('../plugins/metrics/plugin.js');
+  const reader = createPlugin({
+    config:{provider:'file-json', path:output, maxAgeMs:60000}, context:{configDir:dir}
+  });
+  const refresh = async updatedAt => {
+    await fs.writeFile(input,JSON.stringify({room:{temperature:0},updatedAt}));
+    await execute(process.execPath,['scripts/maker.mjs','refresh-connector',target,input]);
+    return JSON.parse(await fs.readFile(output));
+  };
+  for (const updatedAt of ['2000-01-01T00:00:00Z', undefined, new Date().toISOString()]) {
+    const result = await refresh(updatedAt);
+    assert.equal(result.updatedAt, updatedAt);
+    assert.ok(Number.isFinite(Date.parse(result.refreshedAt)));
+    assert.equal(Boolean((await reader.getData()).stale), !updatedAt || updatedAt.startsWith('2000'));
+  }
+  const saved = await fs.readFile(output);
+  await assert.rejects(refresh('invalid'), /valid timestamp/);
+  assert.deepEqual(await fs.readFile(output), saved);
 });

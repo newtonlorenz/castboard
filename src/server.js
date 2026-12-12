@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import {openCatalog} from './core/catalog.js';
-import {mapMetrics} from './core/recipes.js';
+import {mapMetrics, validateMetricsRecipe, MappingError} from './core/recipes.js';
+import {isDeepStrictEqual} from 'node:util';
 import {browserSessions} from './core/browser-sessions.js';
 import {snapshots,pruneSnapshots} from './core/snapshots.js';
 import { requestNativeImage } from './core/embedded-images.js';
@@ -96,6 +97,17 @@ async function readBody(req) {
   return body;
 }
 
+function sourceFailure(error) {
+  if (error instanceof MappingError) return error.message;
+  if (error?.code === 'SOURCE_FILE_UNAVAILABLE') return 'Source file unavailable. Check the path and read permissions.';
+  if (error?.code === 'INVALID_SOURCE_JSON') return 'Invalid JSON file. Check commas, quotes and brackets.';
+  const message = error?.message;
+  if (/timeout|timed out/i.test(message)) return 'timeout';
+  if (/401|403/.test(message)) return 'authorization';
+  if (/429/.test(message)) return 'quota';
+  return 'provider or schema';
+}
+
 function acceptsJson(req) {
   return String(req.headers['content-type'] || '').split(';', 1)[0].trim().toLowerCase() === 'application/json';
 }
@@ -107,6 +119,22 @@ export async function createApp(options = {}) {
   const context = { root: ROOT, configDir: loaded.configDir, logger: options.logger || console };
   let runtimeConfig = loaded.config;
   let rawConfig = loaded.rawConfig || JSON.parse(JSON.stringify(loaded.config));
+  // Validate edits without reading providers. Existing broken mappings stay
+  // repairable in Plugins and cannot prevent startup or unrelated saves.
+  function resolvePluginEdits(nextRaw) {
+    const next = resolveRuntimeConfig(nextRaw, runtimeEnv);
+    for (const [id, settings] of Object.entries(next.plugins)) {
+      if ((settings.type || id) !== 'metrics' || settings.recipe === undefined) continue;
+      const previous = rawConfig.plugins[id];
+      const proposed = nextRaw.plugins[id];
+      const activating = settings.enabled !== false && ['file-json', 'http-json'].includes(settings.provider)
+        && (previous?.enabled === false || previous?.provider !== proposed.provider);
+      if (!activating && previous?.type === proposed.type && isDeepStrictEqual(previous?.recipe, proposed.recipe)) continue;
+      // Use the literal draft so that placeholders cannot become display text.
+      validateMetricsRecipe(proposed.recipe);
+    }
+    return next;
+  }
   let configPath = loaded.configPath;
   let displayAdapters = await discoverDisplayAdapters({builtin:DISPLAY_ADAPTERS_DIR,config:runtimeConfig,configDir:context.configDir});
   validateAdapterDevices(runtimeConfig,displayAdapters);
@@ -159,7 +187,7 @@ export async function createApp(options = {}) {
       if (settings.maxAgeMs && value?.observedAt) entry.expiresAt=Math.min(entry.expiresAt,Date.parse(value.observedAt)+settings.maxAgeMs);
       return value;
     }).catch(async error => {
-      entry.failure = /timeout|timed out/i.test(error?.message) ? 'timeout' : /401|403/.test(error?.message) ? 'authorization' : /429/.test(error?.message) ? 'quota' : 'provider or schema';
+      entry.failure = sourceFailure(error);
       const ttl = settings?.staleMs;
       if (!entry.success && snapshot) {
         const saved=await snapshot.read().catch(()=>null);
@@ -231,6 +259,10 @@ export async function createApp(options = {}) {
       const allowedHosts = [...(runtimeConfig.server.allowedHosts || []), ...(publicHostname ? [publicHostname] : [])];
       if (!isAllowedApplicationHost(req.headers.host, allowedHosts)) {
         return jsonResponse(res, 421, { error: { code: 'HOST_NOT_ALLOWED', message: 'Request host is not allowed' } });
+      }
+      if (runtimeConfig.admin?.enabled !== false && req.method === 'GET') {
+        if (url.pathname === '/admin/recipes.js') return await sendFile(res, path.join(ROOT, 'src/core/recipes.js'));
+        if (url.pathname === '/admin/recipe-preview.js') return await sendFile(res, path.join(PUBLIC_DIR, 'recipe-preview.js'));
       }
       if (runtimeConfig.admin?.enabled!==false && req.method==='GET' && ['/admin/catalog','/admin/catalog.js'].includes(url.pathname)) {
         return await sendFile(res,path.join(PUBLIC_DIR,url.pathname.endsWith('.js')?'catalog.js':'catalog.html'));
@@ -456,7 +488,7 @@ export async function createApp(options = {}) {
         try {
           if (body.dryRun !== undefined && typeof body.dryRun !== 'boolean') throw new Error('dryRun must be a boolean');
           nextRaw = patchConfiguration(rawConfig, body.operations);
-          nextConfig = resolveRuntimeConfig(nextRaw, runtimeEnv);
+          nextConfig = resolvePluginEdits(nextRaw);
           const nextAdapters = await discoverDisplayAdapters({ builtin: DISPLAY_ADAPTERS_DIR, config: nextConfig, configDir: context.configDir });
           validateAdapterDevices(nextConfig, nextAdapters);
           const nextTypes = await discoverScreenTypes({ screenTypesDir: SCREEN_TYPES_DIR, config: nextConfig, configDir: context.configDir });
@@ -498,7 +530,7 @@ export async function createApp(options = {}) {
         let staged;
         try {
           const nextRaw=changePluginConfig(rawConfig,packages,body);
-          const nextConfig=resolveRuntimeConfig(nextRaw, runtimeEnv);
+          const nextConfig=resolvePluginEdits(nextRaw);
           for(const [id,settings] of Object.entries(nextConfig.plugins))validateSchema(settings,packages.find(pkg=>pkg.id===(settings.type||id))?.settingsSchema,`Plugin ${id} settings`);
           staged=await discoverPlugins({pluginsDir:PLUGINS_DIR,config:nextConfig,context,reuse:plugins});
           const nextPublic=publicAppConfig(nextConfig,staged,screenTypes);

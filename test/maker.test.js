@@ -15,6 +15,21 @@ test('recipes preserve zero and unknown, reject missing, extra permissions and u
   for (const extra of [{url:'unused'},{version:'2.0.0'},{contract:'metrics@2'}]) assert.throws(()=>mapMetrics({...recipe,...extra},{room:{temp:0}}));
 });
 
+test('recipe shape errors identify the field before trying to read source data', () => {
+  const valid = {path:'room.temp', label:'Temperature'};
+  const recipe = {contract:'metrics@1', version:'1.0.0', fields:[valid]};
+  for (const [invalid, reason] of [
+    [{path:'room..temp'}, /field 2.*path/], [{unit:12}, /field 2.*unit/],
+    [{label:' '}, /field 2.*label/], [{label:'${SAMPLE}'}, /field 2.*label/],
+    [{provider:'inline'}, /field 2.*only/]
+  ]) {
+    assert.throws(() => mapMetrics({...recipe, fields:[valid, {...valid, ...invalid}]}, {}), reason);
+  }
+  assert.throws(() => mapMetrics({...recipe, version:['1.0.0']}, {}), /version/);
+  assert.throws(() => mapMetrics({...recipe, fields:Array(13).fill(valid)}, {}), /1–12/);
+  assert.throws(() => mapMetrics(null, {}), /recipe/);
+});
+
 test('connection tests validate output without disclosing raw values',async()=>{
   const result=await testPluginConnection([{id:'sample',getData:()=>({secret:'private'}),dataSchema:{type:'object',required:['metrics']}}],'sample');
   assert.equal(result.ok,false);

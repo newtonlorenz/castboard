@@ -4,6 +4,10 @@ Notable changes are documented here. Castboard follows semantic versioning once 
 
 ## Unreleased
 
+- Build and download Metrics mappings from local browser samples. Reject invalid mapping edits before applying a shared configuration, with the draft available for repair.
+- Explain missing and mistyped fields in Diagnostics. Recover the file demo when input arrives late. Preserve observation time in connector exports and move conversion time to `refreshedAt`. See [timestamp compatibility](docs/MAKER.md#build-with-a-coding-assistant).
+- Add an optional large type layout for Metrics, distinguish zero from unknown on screen, and show two readings on paper without touch controls. Add a printer example and a fixture test for contributors.
+
 - Recover dashboard startup automatically after temporary network failures and release widget/plugin resources safely across retries and navigation.
 - Preserve environment-based admin access after all live saves, correctly decode chunked UTF-8 JSON, validate request bodies, and handle missing extension assets safely.
 - Preserve explicit degraded camera-health responses for fallback decisions and reject Home Assistant vehicle responses containing no usable readings.

@@ -1,3 +1,11 @@
+const hints = {
+  'stale observation':'Reading is stale. Check updatedAt and the producer clock.',
+  'timeout':'Request timed out. Check the source and timeout setting.',
+  'authorization':'Access denied. Check the provider credentials.',
+  'quota':'Provider limit reached. Increase the refresh interval.',
+  'provider or schema':'Check the source and its expected data format.',
+  'cache write':'Check write permissions for the local cache.'
+};
 const main = document.querySelector('main');
 const status = document.querySelector('[role=status]');
 const time = value => value ? new Date(value).toLocaleString() : 'never';
@@ -35,10 +43,14 @@ async function inspect() {
         for (const key of sources) {
           const latest=health.sources.filter(s=>s.id===key).sort((a,b)=>b.attempt-a.attempt)[0];
           if (latest) {
-          add(row,'strong',key);
-          if (latest.pending) add(row,'div','Fetching data…');
-          add(row,'div','Last read '+time(latest.attempt)+' · last success '+time(latest.success));
-          if (latest.failure) add(row,'div','Check '+latest.failure+' in Plugins and test the connection.');
+            add(row,'strong',key);
+            if (latest.pending) add(row,'div','Fetching data…');
+            add(row,'div','Last read '+time(latest.attempt)+' · last success '+time(latest.success));
+            if (latest.failure) {
+              add(row,'div',hints[latest.failure] || latest.failure);
+              const link = add(row,'a','Configure ' + key);
+              link.href = '/admin/plugins?plugin=' + encodeURIComponent(key);
+            }
           } else if (app.plugins.find(p=>p.id===key)?.hasData) add(row,'div',key+' · No data read since startup or settings change.');
         }
       }

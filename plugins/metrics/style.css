@@ -1,1 +1,30 @@
 .metric-reading{padding:12px 0;border-top:1px solid var(--line);min-width:0}.metric-reading>strong{font-size:clamp(16px,2.5cqw,28px);overflow-wrap:anywhere}.metric-value{font-size:clamp(28px,6cqw,64px);font-variant-numeric:tabular-nums;line-height:1.2}.metric-value small{font-size:.45em;color:var(--muted)}.metric-reading>span{font-size:14px;color:var(--muted);overflow-wrap:anywhere}.metric-reading[data-state=warning] .metric-value{color:#ffd38a}
+
+/* Only enlarge short pages. Auto margins collapse when a reading wraps,
+   keeping the top of a long label reachable by scrolling. */
+.metrics-large .record-content {
+  display:flex;
+  flex-direction:column;
+}
+.metrics-large .metric-reading { flex:none }
+.metrics-large .metric-reading:where(:only-child, :first-child:nth-last-child(2), :nth-child(2):last-child) {
+  margin-block:auto;
+  padding-block:6px;
+  border-top:0;
+  --reading-label:clamp(16px, min(5cqw, 7cqh), 48px);
+  --reading-value:clamp(28px, min(15cqw, 17cqh), 164px);
+}
+.metrics-large .metric-reading:only-child {
+  --reading-value:clamp(28px, min(19cqw, 28cqh), 208px);
+}
+.metrics-large .metric-reading > strong {
+  font-size:var(--reading-label, clamp(16px,2.5cqw,28px));
+  font-weight:550;
+}
+.metrics-large .metric-value {
+  font-size:var(--reading-value, clamp(28px,6cqw,64px));
+  letter-spacing:-.03em;
+  line-height:1.15;
+}
+.metrics-large .metric-reading[data-state=normal] .metric-value { color:var(--accent) }
+.metrics-large .metric-value small { color:inherit; letter-spacing:0 }

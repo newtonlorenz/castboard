@@ -271,6 +271,13 @@
         "maximum": 4,
         "default": 1,
         "group": "Display"
+      },
+      "largeReadings": {
+        "type": "boolean",
+        "title": "Large readings",
+        "default": false,
+        "description": "Use larger type for one or two short readings per page in browser and image mode. Check long labels at the target size.",
+        "group": "Display"
       }
     }
   },

@@ -1,2 +1,21 @@
 import {escapeHtml, mountPagedRecords} from '/widget-kit.js?v=0.14.0';
-export function mount(args){mountPagedRecords({...args,field:'metrics',name:'Metrics',rowHeight:104,renderItem:item=>{const warning=item.value!==null && (item.warningAbove!==null && item.value>item.warningAbove || item.warningBelow!==null && item.value<item.warningBelow);const state=item.value===null?'Unknown':warning?'Warning':'Normal';return `<article class="metric-reading" data-state="${state.toLowerCase()}"><strong>${escapeHtml(item.label)}</strong><div class="metric-value">${item.value===null?'—':new Intl.NumberFormat(undefined,{maximumFractionDigits:args.config.precision ?? 1}).format(item.value)} <small>${escapeHtml(item.unit)}</small></div><span>${escapeHtml(item.detail)}${state!=='Normal'?` · ${state}`:''}</span></article>`;}});}
+
+export function mount(args) {
+  args.element.classList.toggle('metrics-large', args.config.largeReadings === true);
+  const format = new Intl.NumberFormat(undefined, {maximumFractionDigits:args.config.precision ?? 1});
+  mountPagedRecords({
+    ...args, field:'metrics', name:'Metrics', rowHeight:104,
+    renderItem(item) {
+      const unknown = item.value === null;
+      const warning = !unknown && (
+        (item.warningAbove !== null && item.value > item.warningAbove) ||
+        (item.warningBelow !== null && item.value < item.warningBelow)
+      );
+      const state = unknown ? 'unknown' : warning ? 'warning' : 'normal';
+      const value = unknown ? 'Unknown' : format.format(item.value);
+      const unit = !unknown && item.unit ? ' <small>' + escapeHtml(item.unit) + '</small>' : '';
+      const detail = [item.detail, warning && 'Warning'].filter(Boolean).join(' · ');
+      return `<article class="metric-reading" data-state="${state}"><strong>${escapeHtml(item.label)}</strong><div class="metric-value">${value}${unit}</div><span>${escapeHtml(detail)}</span></article>`;
+    }
+  });
+}
