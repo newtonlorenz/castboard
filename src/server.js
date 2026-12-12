@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import {openCatalog} from './core/catalog.js';
-import {mapMetrics} from './core/recipes.js';
+import {mapMetrics, validateMetricsRecipe} from './core/recipes.js';
+import {isDeepStrictEqual} from 'node:util';
 import {browserSessions} from './core/browser-sessions.js';
 import {snapshots,pruneSnapshots} from './core/snapshots.js';
 import { requestNativeImage } from './core/embedded-images.js';
@@ -107,6 +108,22 @@ export async function createApp(options = {}) {
   const context = { root: ROOT, configDir: loaded.configDir, logger: options.logger || console };
   let runtimeConfig = loaded.config;
   let rawConfig = loaded.rawConfig || JSON.parse(JSON.stringify(loaded.config));
+  // Validate edits without reading providers. Existing broken mappings stay
+  // repairable in Plugins and cannot prevent startup or unrelated saves.
+  function resolvePluginEdits(nextRaw) {
+    const next = resolveRuntimeConfig(nextRaw, runtimeEnv);
+    for (const [id, settings] of Object.entries(next.plugins)) {
+      if ((settings.type || id) !== 'metrics' || settings.recipe === undefined) continue;
+      const previous = rawConfig.plugins[id];
+      const proposed = nextRaw.plugins[id];
+      const activating = settings.enabled !== false && ['file-json', 'http-json'].includes(settings.provider)
+        && (previous?.enabled === false || previous?.provider !== proposed.provider);
+      if (!activating && previous?.type === proposed.type && isDeepStrictEqual(previous?.recipe, proposed.recipe)) continue;
+      // Use the literal draft so that placeholders cannot become display text.
+      validateMetricsRecipe(proposed.recipe);
+    }
+    return next;
+  }
   let configPath = loaded.configPath;
   let displayAdapters = await discoverDisplayAdapters({builtin:DISPLAY_ADAPTERS_DIR,config:runtimeConfig,configDir:context.configDir});
   validateAdapterDevices(runtimeConfig,displayAdapters);
@@ -456,7 +473,7 @@ export async function createApp(options = {}) {
         try {
           if (body.dryRun !== undefined && typeof body.dryRun !== 'boolean') throw new Error('dryRun must be a boolean');
           nextRaw = patchConfiguration(rawConfig, body.operations);
-          nextConfig = resolveRuntimeConfig(nextRaw, runtimeEnv);
+          nextConfig = resolvePluginEdits(nextRaw);
           const nextAdapters = await discoverDisplayAdapters({ builtin: DISPLAY_ADAPTERS_DIR, config: nextConfig, configDir: context.configDir });
           validateAdapterDevices(nextConfig, nextAdapters);
           const nextTypes = await discoverScreenTypes({ screenTypesDir: SCREEN_TYPES_DIR, config: nextConfig, configDir: context.configDir });
@@ -498,7 +515,7 @@ export async function createApp(options = {}) {
         let staged;
         try {
           const nextRaw=changePluginConfig(rawConfig,packages,body);
-          const nextConfig=resolveRuntimeConfig(nextRaw, runtimeEnv);
+          const nextConfig=resolvePluginEdits(nextRaw);
           for(const [id,settings] of Object.entries(nextConfig.plugins))validateSchema(settings,packages.find(pkg=>pkg.id===(settings.type||id))?.settingsSchema,`Plugin ${id} settings`);
           staged=await discoverPlugins({pluginsDir:PLUGINS_DIR,config:nextConfig,context,reuse:plugins});
           const nextPublic=publicAppConfig(nextConfig,staged,screenTypes);

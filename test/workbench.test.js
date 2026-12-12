@@ -215,3 +215,45 @@ test('maker demo reads subsequent local edits, reports malformed input and recov
   await fs.writeFile(input,'{"room":{"temperature":23}}');
   assert.equal((await (await read()).json()).data.metrics[0].value,23);
 });
+
+test('invalid Metrics recipes leave the saved configuration, revision and native reading intact', async t => {
+  const dir = await temporary(t);
+  const {app, get, post, base} = await fixture(t, dir);
+  await fs.writeFile(path.join(dir, 'sample.json'), JSON.stringify({room:{temperature:0}}));
+  const recipe = JSON.parse(await fs.readFile('examples/connectors/room-temperature/recipe.json'));
+  const api = '/api/admin/plugins';
+  const revision = async () => (await (await get(api)).json()).revision;
+  const configure = async settings => post(api, {revision:await revision(), action:'configure', id:'sensor', settings});
+  assert.equal((await configure({recipe})).status, 200);
+  const saved = await fs.readFile(app.configPath, 'utf8');
+  const current = await revision();
+  const invalid = {...recipe, fields:[...recipe.fields, {label:'Private sample', path:'room..temperature'}]};
+  const rejected = await configure({recipe:invalid, displayName:'Do not apply'});
+  assert.equal(rejected.status, 422);
+  const {error} = await rejected.json();
+  assert.match(error.message, /recipe.*field 2.*path/i);
+  assert.doesNotMatch(error.message, /Private sample|room\.\.temperature/);
+
+  for (const dryRun of [true, false]) {
+    const response = await fetch(base + '/api/admin/configuration', {
+      method:'PATCH', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({revision:current, dryRun, operations:[
+        {op:'set', path:'/plugins/sensor/recipe/version', value:'2.0.0'}
+      ]})
+    });
+    assert.equal(response.status, 422);
+    assert.match((await response.json()).error.message, /1\.x\.x/);
+  }
+  assert.equal(await revision(), current);
+  assert.equal(await fs.readFile(app.configPath, 'utf8'), saved);
+  const scene = await (await get('/api/devices/desk/scene', {Authorization:'Bearer '+key})).json();
+  assert.equal(scene.panels[0].state, 'live');
+  assert.match(scene.panels[0].lines[0].text, /Room temperature: 0\.0/);
+
+  // Configuration validation must work offline. Test connection reads the payload separately.
+  await fs.unlink(path.join(dir, 'sample.json'));
+  assert.equal((await configure({recipe:{...recipe, version:'1.1.0'}})).status, 200);
+  assert.equal((await post(api, {revision:await revision(), action:'configure', id:'sensor', clear:['recipe']})).status, 200);
+  await fs.writeFile(path.join(dir, 'sample.json'), JSON.stringify({metrics:[{label:'Direct', value:1}]}));
+  assert.equal((await (await get('/api/plugins/sensor/data')).json()).data.metrics[0].value, 1);
+});

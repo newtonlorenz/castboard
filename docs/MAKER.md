@@ -16,6 +16,8 @@ For an adoption trial, start from a clean checkout and time the first changed re
 
 Open **Plugins → Recipes** to search and inspect signed examples. Adding one creates a new Metrics copy with inline sample values. Choose **Local file (JSON)** or **Web endpoint (JSON)** in the copy, supply your own authorized source, and keep the mapping to read the nested field. Clear the mapping to use canonical Metrics JSON. Test the connection, then add a panel to a screen. Change the mapping if your actual provider uses different field names.
 
+Plugins and configuration patches check the structure of a Metrics recipe before saving. If you enter an unsupported version or malformed path, the previous mapping stays live. Correct the draft in **JSON mapping recipe** and save again. The check works offline. A valid path can still be missing from the payload, so run **Test connection** to check the source. For local files, run `npm run check-connector -- my-sensor my-sensor/fixture.json` before saving to check both the mapping and your sample.
+
 The [online package directory](PLUGIN-CATALOG.md) lists widgets, support modules and connectors. The [recipe source](../catalog/recipes.json) has a separate [signed snapshot](../catalog/signed.json). These ten samples map exported data and never supply remote URLs, credentials or arbitrary code. Metrics views work on browser and native targets. An embedded image requires the optional renderer.
 
 ```sh
