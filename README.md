@@ -47,7 +47,7 @@ Most smart-display dashboards make you choose between a polished but rigid produ
 
 ## Try your first connector
 
-With Node.js 22+ run `npm run demo` from the checkout. Open the printed loopback links, edit **readings** in Plugins, save and watch the same sample on Office, Kitchen and Small. The temporary gallery leaves your usual configuration alone. See the [maker guide](docs/MAKER.md) for offline fixtures, native previews, permissions and cloud sources.
+Run `npm run demo` with Node.js 22+ and open **Start here**. Enter `0` and choose **Send reading**. Desktop, Kitchen and Tiny e-ink should all show **0 °C**. Try **Make stale**, **Remove field** and **Send null** to see how each display handles old, missing and unknown data. The [five-minute lab](docs/MAKER.md#five-minute-lab) runs locally with a temporary sample and needs no accounts or hardware.
 
 Want to use your own JSON? [Build a mapping in the browser](docs/MAKER.md#build-a-mapping-in-the-browser) from a synthetic sample. Pick numeric fields, name them and download a reusable recipe. Try the [printer example](examples/connectors/README.md) to see how zero progress and an unknown finish time look on different displays.
 

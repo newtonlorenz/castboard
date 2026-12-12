@@ -2,13 +2,27 @@
 
 ## Five-minute lab
 
-Use Node.js 22+ and run `npm run demo`. Open the printed link for **readings**. Edit a number, save and open Office, Kitchen and Small. They share the same Metrics copy and poll independently. Studio controls the layout and appearance of each panel. Use a browser for high resolution. The 400 × 300 paper design uses high contrast with no automatic page changes.
+From the checkout root, run `npm run demo` with Node.js 22 or newer. The demo needs no package install, sign-in or physical display.
 
-The gallery uses a temporary configuration, an available loopback port and synthetic sources. Follow the printed links, since Setup may report the original configured port. Stop with Ctrl+C. Copy the printed configuration file to a new project directory to keep changes. Never enter real credentials in the lab.
+1. Open **Start here** from the terminal. The Desktop (1920 × 1080), Kitchen (1024 × 600) and Tiny e-ink (200 × 200) previews all use the same local `room.temperature` measurement.
+2. Enter `0` and choose **Send reading**. Check for **0 °C** on all three. Each screen name opens the running dashboard in a separate tab.
+3. Try the controls below. Choose **Send reading** again to restore a fresh value.
+
+| Control | What changes in the temporary file | What to look for |
+| --- | --- | --- |
+| Make stale | Sets `updatedAt` two hours in the past | The value stays visible with **Stale · 2h ago**. |
+| Remove field | Omits `room.temperature` | **No reading** replaces the number. Open **Diagnostics** for the mapping error. |
+| Send null | Sets `room.temperature` to `null` | **Unknown** appears without a unit. |
+
+The previews reload after a successful edit. Independent tabs poll every 15 seconds. The sample becomes stale after five minutes without a new observation. To start in a particular state, use `npm run demo -- --state stale` with `fresh`, `stale`, `missing` or `unknown`. Only the built-in room demo offers the sample controls. They cannot write to a custom connector.
+
+Use the printed loopback links since Setup may report the configured port. Desktop uses the **office** route. The terminal also links to Small (320 × 240) and Paper (400 × 300). The e-ink preview shows the browser layout. Use the simulator below to check the one-bit pixels.
+
+Stop with Ctrl+C. To keep the built-in gallery, copy the printed configuration and `room-sample.json` together into a new project directory. Keep real credentials out of the lab.
 
 ### Watch your own JSON
 
-Run `npm run create-connector -- my-sensor`, then `npm run demo -- my-sensor my-sensor/fixture.json`. Open the printed screen links. Save `{"room":{"temperature":0}}` in that file. The same panels should read zero within one 15-second polling cycle. Replace the filename with your own JSON and match its keys in recipe.json. Restart to pick up mapping edits. With no input path or when using the optional Wasm conversion the demo starts from a snapshot instead.
+Run `npm run create-connector -- my-sensor`, then `npm run demo -- my-sensor my-sensor/fixture.json`. Open the printed screen links. Save `{"room":{"temperature":0}}` in that file. The same panels should read zero within one 15-second polling cycle. Replace the filename with your own JSON and match its keys in recipe.json. Restart to pick up mapping edits. When you supply a connector directory without an input file, or request a Wasm conversion, the demo uses a snapshot.
 
 For an adoption trial, start from a clean checkout and time the first changed reading on all three screen sizes (target five minutes). Time finding a suitable recipe (two minutes), building a new mapping with a fixture and preview (twenty minutes), and diagnosing a missing field via Diagnostics (five minutes). Count completions without help and record the first point of confusion. These are targets for voluntary tests, with no usage reporting built into the app.
 
@@ -79,9 +93,9 @@ The source contract metrics@1 supplies metrics with label, numeric or null value
 
 ## Simulate pixels and test receivers
 
-`npm run preview` prints actual native scene data without installing the renderer. For screenshots, prepare the optional renderer with `npm ci --prefix services/frame-renderer` and set CASTBOARD_CHROMIUM_PATH to an installed Chromium binary or install Playwright Chromium there. Then run `npm run simulate`. The printed directory contains browser PNGs at four sizes, a native scene JSON and approximate text rendering, and the 15,000-byte mono1 frame with a decoded preview. External requests are blocked. The simulator does not reproduce physical panel timing or LVGL fonts.
+`npm run preview` prints actual native scene data without installing the renderer. For screenshots, prepare the optional renderer with `npm ci --prefix services/frame-renderer` and set CASTBOARD_CHROMIUM_PATH to an installed Chromium binary or install Playwright Chromium there. Then run `npm run simulate`. The output directory contains five browser PNGs, a native scene JSON file and an approximate text rendering. Compare `tiny-preview.png` (200 × 200, 5,000 bytes in `tiny.mono1`) with `paper-preview.png` (400 × 300, 15,000 bytes in `paper.mono1`). These previews decode the actual one-bit frames. Try `npm run simulate -- --state missing` or `npm run preview -- --state stale` for repeatable failure cases. External requests are blocked. The simulator does not reproduce physical panel timing or LVGL fonts.
 
-Run `npm run simulate -- examples/connectors/printer-job` to compare the same mapping at each size. The gallery enables **Large readings** in the Metrics panel options. Office and Kitchen show two readings per page alongside a UTC clock. Small has one reading per page and touch controls. The paper preview shows only the first two readings, with no controls or rotation. Put essential fields first, keep labels short and check the decoded frame at its actual size. Native rendering uses text rows and its own font settings.
+Run `npm run simulate -- examples/connectors/printer-job` to compare the same mapping at each size. The gallery enables **Large readings** in the Metrics panel options. Office and Kitchen show two readings per page alongside a UTC clock. Small has one reading per page and touch controls. Paper shows the first two readings and Tiny e-ink shows the first. Both omit controls and rotation. Put essential fields first, keep labels short and check the decoded frame at its actual size. Native rendering uses text rows and its own font settings.
 
 See the [experimental GDEY042T81 example](../receivers/epaper/README.md) and [ESP32 guide](embedded-displays.md). Browser and native support differ. The compatibility check includes linked screens, missing native layouts, native image dependencies and placeholder web pages. Verify images and remote embeds on the actual receiver.
 

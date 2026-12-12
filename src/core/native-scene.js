@@ -1,3 +1,4 @@
+import {staleLabel} from '../../public/reading-time.js';
 import { createHash } from 'node:crypto';
 import { activeScreen, initialNavigation, interactionLabel, navigate } from '../../public/interaction-model.js';
 import { deviceError, deviceScope } from './devices.js';
@@ -52,11 +53,13 @@ export function createNativeScenes({ getConfig, getPlugin, getScreenType, read, 
         } });
         if (data?.stale === true && result?.lines) {
           state = 'stale';
-          result = {...result, lines:[{text:'Stale · '+(data.lastSuccess || data.updatedAt || 'previous update'),kind:'small'}, ...result.lines]};
+          result = {...result, lines:[{text:staleLabel(data),kind:'small'}, ...result.lines]};
         }
         if (!result || !Array.isArray(result.lines)) throw new Error('Invalid native view');
       } catch {
-        state = 'unavailable'; result = { title: plugin.name, lines: [{ text: 'Connection unavailable', kind: 'muted' }] };
+        state = 'unavailable';
+        const text = plugin.type === 'metrics' ? 'No reading' : 'Connection unavailable';
+        result = { title: plugin.name, lines: [{ text, kind: 'muted' }] };
       }
       let event;
       if (device.touch && panel.interaction && (panel.interaction.type !== 'action' || device.allowActions)) {

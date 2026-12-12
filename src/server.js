@@ -76,12 +76,12 @@ async function readBytes(req, limit) {
   return Buffer.concat(chunks,size);
 }
 
-async function readBody(req) {
+async function readBody(req, limit = 512 * 1024) {
   const chunks = [];
   let bytes = 0;
   for await (const chunk of req) {
     bytes += chunk.length;
-    if (bytes > 512 * 1024) throw Object.assign(new Error('Request body exceeds 512 KiB'), { statusCode: 413, code: 'BODY_TOO_LARGE' });
+    if (bytes > limit) throw Object.assign(new Error(limit === 512 * 1024 ? 'Request body exceeds 512 KiB' : 'Request body exceeds ' + limit + ' bytes'), { statusCode: 413, code: 'BODY_TOO_LARGE' });
     chunks.push(chunk);
   }
   if (!bytes) return {};
@@ -259,6 +259,24 @@ export async function createApp(options = {}) {
       const allowedHosts = [...(runtimeConfig.server.allowedHosts || []), ...(publicHostname ? [publicHostname] : [])];
       if (!isAllowedApplicationHost(req.headers.host, allowedHosts)) {
         return jsonResponse(res, 421, { error: { code: 'HOST_NOT_ALLOWED', message: 'Request host is not allowed' } });
+      }
+      // Explicit runtime capability. A saved dashboard cannot enable the sample writer.
+      if (options.makerSample && ['/admin/maker','/admin/maker.js','/admin/maker.css','/api/admin/maker'].includes(url.pathname)) {
+        if (!authorizeAdmin(req,runtimeConfig)) return jsonResponse(res,403,{ok:false});
+        if (url.pathname !== '/api/admin/maker') {
+          if (req.method !== 'GET') return jsonResponse(res,405,{ok:false});
+          const asset = url.pathname === '/admin/maker' ? 'maker.html' : path.basename(url.pathname);
+          return await sendFile(res,path.join(PUBLIC_DIR,asset));
+        }
+        if (!isDeepStrictEqual(runtimeConfig.plugins.readings, loaded.config.plugins.readings)) {
+          return jsonResponse(res,409,{ok:false});
+        }
+        if (req.method === 'POST') {
+          if (req.headers.origin !== url.origin) return jsonResponse(res,403,{ok:false});
+          if (!acceptsJson(req)) return jsonResponse(res,415,{ok:false});
+          await options.makerSample.send(await readBody(req,256));
+        } else if (req.method !== 'GET') return jsonResponse(res,405,{ok:false});
+        return jsonResponse(res,200,options.makerSample.read());
       }
       if (runtimeConfig.admin?.enabled !== false && req.method === 'GET') {
         if (url.pathname === '/admin/recipes.js') return await sendFile(res, path.join(ROOT, 'src/core/recipes.js'));
@@ -711,7 +729,7 @@ export async function createApp(options = {}) {
         const entry=screenRequests[screen] ||= {count:0}; entry.count += 1; entry.lastRequestAt=new Date().toISOString(); entry.remoteAddress=clientAddress(req);
         return await sendFile(res, path.join(PUBLIC_DIR, 'index.html'));
       }
-      if (req.method === 'GET' && /^\/(app|widget-kit|text-widget|interaction-model|interaction-runtime)\.js$/.test(url.pathname)) return await sendFile(res, path.join(PUBLIC_DIR, url.pathname.slice(1)), true);
+      if (req.method === 'GET' && /^\/(app|widget-kit|reading-time|text-widget|interaction-model|interaction-runtime)\.js$/.test(url.pathname)) return await sendFile(res, path.join(PUBLIC_DIR, url.pathname.slice(1)), true);
       if (req.method === 'GET' && url.pathname === '/schema-fields.js') return await sendFile(res, path.join(PUBLIC_DIR, 'schema-fields.js'), true);
       if (req.method === 'GET' && url.pathname === '/styles.css') return await sendFile(res, path.join(PUBLIC_DIR, 'styles.css'), true);
       if (req.method === 'GET' && url.pathname === '/assets/castboard-logo.png') return await sendFile(res, path.join(PUBLIC_DIR, 'assets', 'castboard-logo.png'), true);

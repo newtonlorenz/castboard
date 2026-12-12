@@ -5,6 +5,10 @@ export function mount(args) {
   const format = new Intl.NumberFormat(undefined, {maximumFractionDigits:args.config.precision ?? 1});
   mountPagedRecords({
     ...args, field:'metrics', name:'Metrics', rowHeight:104,
+    renderError() {
+      const interval = escapeHtml(args.config.refreshSeconds || 60);
+      return `<div class="metric-unavailable" role="status"><strong>No reading</strong><span>Retries every ${interval}s</span></div>`;
+    },
     renderItem(item) {
       const unknown = item.value === null;
       const warning = !unknown && (
