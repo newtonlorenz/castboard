@@ -153,7 +153,7 @@ The starter configuration demonstrates every first-party visual module:
 | Weather | Demo, Open-Meteo, HTTP JSON, file JSON |
 | Solar | Demo, Fronius, HTTP JSON, file JSON |
 | Recovery | Demo, HTTP JSON, file JSON |
-| Spotify | Demo, `spotify_player` CLI, HTTP JSON, file JSON |
+| Spotify | Demo, [Spotify Connect touch remote](docs/SPOTIFY-REMOTE.md), `spotify_player` CLI, HTTP JSON, file JSON |
 | Sonos | Demo, Sonos HTTP bridge, HTTP JSON, file JSON |
 | Stocks | Demo, Alpha Vantage free-key watchlist, HTTP JSON, file JSON |
 | Calendar | Demo, ICS, HTTP JSON, file JSON |
@@ -212,7 +212,9 @@ Castboard validates extension IDs and contracts during startup, serves browser w
 
 ## Spotify with local speakers
 
-Spotify is independent of Sonos. Its native provider uses [`spotify_player`](https://github.com/aome510/spotify-player), which can control Spotify Connect or stream through the audio output of the machine running it. A Spotify Premium account and one-time authentication are required.
+For an ESP32 touchscreen, try `npm run demo:spotify`. Tap the Spotify tile to control simulated playback or choose a playlist. The [Spotify Connect remote](docs/SPOTIFY-REMOTE.md) can target one active speaker by name, including a Sonos room when Spotify exposes it for playback control.
+
+For audio on the Castboard host, the CLI provider uses [`spotify_player`](https://github.com/aome510/spotify-player), which can control Spotify Connect or stream through the audio output of the machine running it. A Spotify Premium account and one-time authentication are required.
 
 ```sh
 # macOS

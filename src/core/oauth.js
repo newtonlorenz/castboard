@@ -4,30 +4,34 @@ import fs from 'node:fs/promises';
 import {fetchJson} from './providers.js';
 
 const google = {authorize:'https://accounts.google.com/o/oauth2/v2/auth',token:'https://oauth2.googleapis.com/token'};
+const spotify = {authorize:'https://accounts.spotify.com/authorize',token:'https://accounts.spotify.com/api/token',publicClient:true,registration:'SPOTIFY'};
 const accounts = {
   ga4:{...google, scope:'https://www.googleapis.com/auth/analytics.readonly'},
   pubsub:{...google,scope:'https://www.googleapis.com/auth/pubsub'},
-  spotify:{authorize:'https://accounts.spotify.com/authorize',token:'https://accounts.spotify.com/api/token',scope:'user-read-currently-playing'}
+  spotify:{...spotify,scope:'user-read-currently-playing'},
+  // Reuse the client registration, but never upgrade the read-only account's grant.
+  'spotify-control':{...spotify,scope:'user-read-playback-state user-modify-playback-state playlist-read-private'}
 };
 const nonce = () => randomBytes(32).toString('base64url');
 
 export function credentials(provider, env=process.env) {
-  if (!Object.hasOwn(accounts,provider)) throw new Error('Choose ga4, spotify or pubsub');
+  if (!Object.hasOwn(accounts,provider)) throw new Error('Choose ga4, spotify, spotify-control or pubsub');
   const spec = accounts[provider];
-  const prefix = 'CASTBOARD_'+provider.toUpperCase()+'_';
+  const prefix = 'CASTBOARD_'+(spec.registration || provider.toUpperCase())+'_';
   const client = env[prefix+'CLIENT_ID'], secret = env[prefix+'CLIENT_SECRET'];
   const root = env.CASTBOARD_ACCOUNT_DIR;
-  if (!root || !path.isAbsolute(root) || !client || (provider!=='spotify' && !secret)) {
+  if (!root || !path.isAbsolute(root) || !client || (!spec.publicClient && !secret)) {
     throw new Error('Configure an absolute private account directory and OAuth client settings');
   }
   const file=path.join(root,provider+'.json');
   const redirect='http://127.0.0.1:49651/callback';
   const exchange=async params=>{
     const body = new URLSearchParams({...params,client_id:client});
-    if (provider!=='spotify') body.set('client_secret',secret);
+    if (!spec.publicClient) body.set('client_secret',secret);
     const response=await fetchJson(spec.token,{method:'POST',redirect:'error',body});
+    const granted = new Set(String(response?.scope ?? spec.scope).split(' '));
     if (!response?.access_token || !Number.isFinite(response.expires_in) || response.expires_in<=0 ||
-        (response.scope && !response.scope.split(' ').includes(spec.scope))) throw new Error('Provider did not grant the requested scope');
+        !spec.scope.split(' ').every(scope => granted.has(scope))) throw new Error('Provider did not grant the requested scope');
     const refresh = response.refresh_token || params.refresh_token;
     if (!refresh) throw new Error('No refresh token returned. Reauthorize with offline access.');
     if (response.refresh_token) {
@@ -45,7 +49,7 @@ export function credentials(provider, env=process.env) {
       const url=new URL(spec.authorize);
       url.search=new URLSearchParams({response_type:'code',client_id:client,redirect_uri:redirect,
         scope:spec.scope,state,code_challenge:createHash('sha256').update(verifier).digest('base64url'),
-        code_challenge_method:'S256',...(provider==='spotify'?{}:{access_type:'offline',prompt:'consent'})});
+        code_challenge_method:'S256',...(spec.publicClient?{}:{access_type:'offline',prompt:'consent'})});
       let used=false;
       return {url,redirect,async complete(query){
         if (used || query.get('state')!==state || !query.get('code')) throw new Error('Invalid callback');
@@ -63,6 +67,7 @@ export function credentials(provider, env=process.env) {
       })().finally(()=>{pending=null;});
       return pending;
     },
+    invalidate(token){ if (current?.token === token) current = null; },
     async forget(){ current=null; await fs.rm(file,{force:true}); }
   };
 }

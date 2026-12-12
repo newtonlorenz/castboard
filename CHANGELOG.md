@@ -4,6 +4,8 @@ Notable changes are documented here. Castboard follows semantic versioning once 
 
 ## Unreleased
 
+- Add a [Spotify touch remote](docs/SPOTIFY-REMOTE.md) with a 320 × 240 demo, playlist confirmation and playback controls for one active Spotify Connect speaker in image and native modes.
+
 - Build and download Metrics mappings from local browser samples. Reject invalid mapping edits before applying a shared configuration, with the draft available for repair.
 - Explain missing and mistyped fields in Diagnostics. Recover the file demo when input arrives late. Preserve observation time in connector exports and move conversion time to `refreshedAt`. See [timestamp compatibility](docs/MAKER.md#build-with-a-coding-assistant).
 - Add an optional large type layout for Metrics, distinguish zero from unknown on screen, and show two readings on paper without touch controls. Add a printer example and a fixture test for contributors.

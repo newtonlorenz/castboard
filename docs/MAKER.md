@@ -108,13 +108,13 @@ Install **Cloud metrics** and configure one instance per account and provider. S
 | Demo | Offline | Synthetic room temperature |
 | YouTube | Restricted YouTube Data API key and public channel ID. [Channel statistics](https://developers.google.com/youtube/v3/docs/channels) | Views and rounded subscriber count when visible |
 | Google Analytics 4 | Property access, numeric property ID and [analytics.readonly](https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport) token | Yesterday's active users |
-| Spotify | Eligible [developer application](https://developer.spotify.com/personal), user-read-currently-playing scope | Playing indicator only, no playback controls |
+| Spotify Metrics | Eligible [developer application](https://developer.spotify.com/personal), user-read-currently-playing scope | Playing indicator only, no playback controls |
 | Nest | Authorized [SDM chime](https://developers.google.com/nest/device-access/traits/device/doorbell-chime) file from the selected device | Last press UTC time without images |
 
 Use environment references for apiKey, analyticsToken and spotifyToken. For managed OAuth, register the exact loopback callback `http://127.0.0.1:49651/callback`. Use a private absolute CASTBOARD_ACCOUNT_DIR outside the checkout with owner-only permissions. Export these variables in the shell for both login and server processes. Use a dedicated process and account directory per deployment.
 
 - Google Analytics needs CASTBOARD_GA4_CLIENT_ID and CASTBOARD_GA4_CLIENT_SECRET.
-- Spotify uses CASTBOARD_SPOTIFY_CLIENT_ID and PKCE.
+- Spotify uses CASTBOARD_SPOTIFY_CLIENT_ID and PKCE. The [Spotify touch remote](SPOTIFY-REMOTE.md) uses a separate login with playback and playlist access.
 - Google Pub/Sub uses CASTBOARD_PUBSUB_CLIENT_ID and CASTBOARD_PUBSUB_CLIENT_SECRET.
 
 Run `npm run account -- ga4`, `npm run account -- spotify` or `npm run account -- pubsub`. Open the consent link on the same host within five minutes. Check the requested access. For GA4 or Spotify enable **Use the local OAuth account** in the source. Access tokens stay in memory. Refresh tokens rotate in owner-only files, unencrypted at rest. Only one managed account per provider is supported per directory. To disconnect, stop the consuming process, use e.g. `npm run account -- spotify forget` and revoke the grant with the provider.

@@ -222,7 +222,7 @@ export async function createApp(options = {}) {
     for (const key of reads.keys()) if (key.startsWith(`${id}:`)) reads.delete(key);
     return result;
   }
-  const nativeScenes = createNativeScenes({getConfig:()=>runtimeConfig,getPlugin:id=>byId.get(id),getScreenType:id=>screenTypesById.get(id),read:id=>context.read(id),action:runAction});
+  const nativeScenes = createNativeScenes({getConfig:()=>runtimeConfig,getPlugin:id=>byId.get(id),getScreenType:id=>screenTypesById.get(id),read:context.read,action:runAction});
 
   function adminPayload() {
     return {
@@ -306,7 +306,12 @@ export async function createApp(options = {}) {
       if (paired && (['/api/runtime-config','/api/config','/api/client-status'].includes(url.pathname) || url.pathname.startsWith('/api/plugins/'))) {
         if (!viewer) return jsonResponse(res,401,{error:{message:'Pair this browser at /admin/pair'}});
         if (req.method==='GET' && ['/api/config','/api/runtime-config'].includes(url.pathname)) {
-          return jsonResponse(res,200,devicePublicConfig(runtimeConfig,publicConfig,viewer));
+          const scoped = devicePublicConfig(runtimeConfig,publicConfig,viewer);
+          for (const plugin of scoped.plugins) {
+            const grants = runtimeConfig.plugins[plugin.id]?.browserGrants;
+            if (plugin.config.controllable && grants && !grants.includes('action')) plugin.config.controllable = false;
+          }
+          return jsonResponse(res,200,scoped);
         }
       }
       if (req.method==='GET' && url.pathname==='/api/admin/inspector' && authorizeAdmin(req,runtimeConfig)) return jsonResponse(res,200,publicConfig);
@@ -655,6 +660,16 @@ export async function createApp(options = {}) {
           return jsonResponse(res,403,{error:{message:'Not assigned to this display'}});
         }
         const grants = runtimeConfig.plugins[id]?.browserGrants;
+        // A Connect grant covers private playlists and playback. Do not
+        // inherit an open dashboard's public browser access for this source.
+        if (runtimeConfig.plugins[id]?.provider === 'spotify-connect') {
+          const display = deviceMatch ? runtimeConfig.devices[deviceMatch[1]] : viewer;
+          const privateList = url.searchParams.get('playlists') === '1';
+          const readOnly = !deviceMatch && grants && !grants.includes('action');
+          if (!display || (privateList && (readOnly || !display.touch || !display.allowActions))) {
+            return jsonResponse(res,403,{error:{message:'Pair a display with Spotify controls enabled'}});
+          }
+        }
         if (!deviceMatch && grants && !grants.includes(operation)) {
           return jsonResponse(res,403,{error:{message:'This operation is disabled on browser displays'}});
         }
