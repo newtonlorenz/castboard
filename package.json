@@ -15,6 +15,7 @@
     "doctor": "node scripts/doctor.mjs",
     "mcp": "node src/mcp.js",
     "test": "node --test",
+    "test:connectors": "node --test test/connector-examples.test.js test/maker.test.js test/workbench.test.js",
     "check": "node scripts/check.mjs && node scripts/plugin-docs.mjs --check",
     "docs:plugins": "node scripts/plugin-docs.mjs",
     "demo": "node scripts/maker.mjs demo",

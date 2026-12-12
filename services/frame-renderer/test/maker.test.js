@@ -3,18 +3,21 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import {spawn} from 'node:child_process';
+import {spawn, execFile} from 'node:child_process';
+import {promisify} from 'node:util';
 import {once} from 'node:events';
 import {fileURLToPath} from 'node:url';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 
-test('maker gallery keeps the working display and editable draft after rejecting a bad recipe', {
-  skip: process.env.CASTBOARD_BROWSER_TESTS !== '1', timeout: 30000
-}, async t => {
+const options = {skip: process.env.CASTBOARD_BROWSER_TESTS !== '1', timeout: 30000};
+
+async function gallery(t, example = 'room-temperature') {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'castboard-maker-ui-'));
-  const folder = path.join(root, 'examples/connectors/room-temperature');
-  const child = spawn(process.execPath, ['scripts/maker.mjs', 'demo', folder, path.join(folder, 'fixture.json')], {
+  const folder = path.join(root, 'examples/connectors', example);
+  const file = path.join(dir,'source.json');
+  await fs.copyFile(path.join(folder, 'fixture.json'), file);
+  const child = spawn(process.execPath, ['scripts/maker.mjs', 'demo', folder, file], {
     cwd: root, env: {...process.env, TMPDIR: dir, TMP: dir, TEMP: dir}, stdio: ['ignore', 'pipe', 'inherit']
   });
   const exited = once(child, 'close');
@@ -40,6 +43,12 @@ test('maker gallery keeps the working display and editable draft after rejecting
   const origin = new URL(link('small')).origin;
   await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
   const page = await context.newPage();
+  page.setDefaultTimeout(5000);
+  return {page, context, origin, link, file};
+}
+
+test('maker gallery keeps the working display and editable draft after rejecting a bad recipe', options, async t => {
+  const {page, context, origin, link} = await gallery(t);
   const screen = await context.newPage();
   await screen.setViewportSize({width:320, height:240});
   await screen.goto(link('small'));
@@ -61,4 +70,136 @@ test('maker gallery keeps the working display and editable draft after rejecting
   assert.equal(await save('1.1.0'), 200);
   await page.locator('#plugin-save-state').filter({hasText:'All changes saved'}).waitFor();
   assert.equal(JSON.parse(await input.inputValue()).version, '1.1.0');
+});
+
+test('build a mapping in the gallery without sending or storing the sample', options, async t => {
+  const {page, context, link, file} = await gallery(t);
+  await page.goto(link('Edit readings in'));
+  const box = page.locator('.recipe-preview');
+  const sample = box.getByLabel('Sample JSON', {exact:true});
+  const button = name => box.getByRole('button', {name, exact:true});
+  const status = box.getByRole('status');
+  await box.locator('summary').click();
+  const requests = [];
+  page.on('request', request => requests.push(request));
+  await button('Use example').click();
+  assert.equal(await page.locator('#save-plugin').isDisabled(), true);
+  assert.match(await status.textContent(), /One reading matched/);
+  await sample.fill('{"private-marker"');
+  await button('Preview sample').click();
+  assert.match(await status.textContent(), /valid JSON/);
+  assert.doesNotMatch(await status.textContent(), /private-marker/);
+  await sample.fill('x'.repeat(65537));
+  await button('Preview sample').click();
+  assert.match(await status.textContent(), /64 KiB/);
+  await sample.fill(JSON.stringify({payload:'private-marker', room:{temperature:'0'}}));
+  await button('Preview sample').click();
+  assert.match(await status.textContent(), /field 1.*number or null/);
+  await sample.fill(JSON.stringify({payload:'private-marker', 'bad.key':123, bench:{humidity:0, cells:[null]}}));
+  await button('Preview sample').click();
+  assert.match(await status.textContent(), /field 1.*missing/);
+  await button('Remove room.temperature').click();
+  assert.equal(await page.locator('#setting-recipe').inputValue(), '');
+  assert.equal(await button('Add bad.key').count(), 0);
+  await button('Add bench.humidity').click();
+  await box.getByLabel('Label for bench.humidity').fill('Humidity');
+  await box.getByLabel('Unit for bench.humidity').fill('%');
+  await button('Add bench.cells.0').click();
+  assert.deepEqual(await box.locator('.sample-readings strong').allTextContents(), ['0','Unknown']);
+  const recipe = JSON.parse(await page.locator('#setting-recipe').inputValue());
+  assert.deepEqual(recipe.fields[0], {path:'bench.humidity', label:'Humidity', unit:'%'});
+  assert.equal(recipe.fields[1].path, 'bench.cells.0');
+  for (const width of [320,390,1440]) {
+    await page.setViewportSize({width,height:840});
+    assert.ok(await box.evaluate(el => el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= innerWidth));
+  }
+  const downloaded = page.waitForEvent('download');
+  await button('Download recipe.json').click();
+  const artifact = await downloaded;
+  assert.equal(artifact.suggestedFilename(), 'recipe.json');
+  assert.deepEqual(JSON.parse(await fs.readFile(await artifact.path())), recipe);
+  assert.equal(requests.length, 0);
+  assert.doesNotMatch(await page.evaluate(() => JSON.stringify([sessionStorage, localStorage])), /private-marker/);
+  await button('Clear sample').click();
+  assert.equal(await sample.inputValue(), '');
+  assert.equal(await box.locator('.sample-readings li').count(), 0);
+  assert.equal(JSON.parse(await page.locator('#setting-recipe').inputValue()).fields.length, 2);
+
+  // The actual source differs from the disposable sample.
+  await fs.writeFile(file, JSON.stringify({bench:{humidity:41, cells:[null]}}));
+  await page.locator('#save-plugin').click();
+  await page.locator('#plugin-save-state').filter({hasText:'All changes saved'}).waitFor();
+  assert.equal(requests.length, 1);
+  assert.deepEqual(requests[0].postDataJSON().settings.recipe, recipe);
+  assert.doesNotMatch(requests[0].postData(), /private-marker/);
+  const screen = await context.newPage();
+  await screen.goto(link('office'));
+  await screen.locator('.metric-value').filter({hasText:'41 %'}).waitFor();
+  assert.match(await screen.locator('.metric-reading').first().innerText(), /Humidity/);
+  await fs.writeFile(file, '{}');
+  await screen.reload();
+  await screen.getByText('Source unavailable', {exact:true}).waitFor();
+  await page.goto(link('Diagnostics'));
+  await page.getByText(/field 1.*missing/).first().waitFor();
+  await page.getByRole('link', {name:'Configure readings'}).first().click();
+  assert.deepEqual(JSON.parse(await page.locator('#setting-recipe').inputValue()), recipe);
+});
+
+test('wide and paper previews fit two printer readings and Small keeps working controls', options, async t => {
+  const {page, link} = await gallery(t, 'printer-job');
+  for (const [name, width, height] of [['office',1920,1080], ['kitchen',1024,600], ['paper',400,300]]) {
+    await page.setViewportSize({width, height});
+    await page.goto(link(name));
+    await page.locator('.metric-value').filter({hasText:'0 %'}).waitFor();
+    await page.locator('.metric-reading').filter({hasText:'Unknown'}).waitFor();
+    assert.deepEqual(await page.locator('.metric-value').allTextContents(), ['0 %', 'Unknown']);
+    assert.equal(await page.locator('.display-pages').count(), 0);
+    if (name !== 'paper') await page.locator('.clock-time').waitFor();
+    assert.ok(await page.locator('.record-content').evaluate(async el => {
+      await document.fonts.ready;
+      return el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth;
+    }), name);
+  }
+  await page.setViewportSize({width:320, height:240});
+  await page.goto(link('small'));
+  await page.getByRole('button', {name:'Next', exact:true}).click();
+  await page.locator('.metric-reading').filter({hasText:'Unknown'}).waitFor();
+  assert.ok(await page.locator('.record-content').evaluate(el =>
+    el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth));
+});
+
+test('maker simulator produces the gallery sizes, native readings and a matching one-bit paper frame', {
+  skip: process.env.CASTBOARD_BROWSER_TESTS !== '1', timeout: 60000
+}, async t => {
+  const {default:sharp} = await import('sharp');
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'castboard-maker-renders-'));
+  t.after(() => fs.rm(dir, {recursive:true, force:true}));
+  const {stdout} = await promisify(execFile)(process.execPath, ['scripts/maker.mjs', 'simulate', 'examples/connectors/printer-job'], {
+    cwd:root, env:{...process.env, TMPDIR:dir, TMP:dir, TEMP:dir}, timeout:45000
+  });
+  const folder = stdout.match(/^Simulator output (.+)$/m)?.[1];
+  assert.ok(folder, 'Expected the simulator output folder');
+  const file = name => path.join(folder, name);
+  for (const [name, width, height] of [
+    ['office',1920,1080], ['kitchen',1024,600], ['small',320,240], ['native',320,240], ['paper',400,300]
+  ]) {
+    const png = await sharp(file(name + '.png')).metadata();
+    assert.deepEqual([png.width, png.height], [width, height], name);
+  }
+  const scene = JSON.parse(await fs.readFile(file('scene.json')));
+  assert.equal(scene.panels[0].state, 'live');
+  const lines = scene.panels[0].lines;
+  assert.match(lines[0].text, /Progress: 0\.0 %/);
+  assert.equal(lines[1].text, 'Time left: Unknown');
+  const bytes = await fs.readFile(file('paper.mono1'));
+  assert.equal(bytes.length, 15000);
+  assert.ok(bytes.some(byte => byte !== 255) && bytes.some(byte => byte !== 0));
+  const decoded = await sharp(file('paper-preview.png')).greyscale().raw().toBuffer();
+  assert.equal(decoded.length, 400 * 300);
+  const packed = Buffer.alloc(bytes.length);
+  for (let i = 0; i < decoded.length; i++) {
+    assert.ok(decoded[i] === 0 || decoded[i] === 255);
+    if (decoded[i]) packed[Math.floor(i / 8)] |= 128 >> (i % 8);
+  }
+  assert.deepEqual(packed, bytes);
 });

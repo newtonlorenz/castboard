@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import {fileURLToPath} from 'node:url';
-import {mapMetrics} from '../src/core/recipes.js';
+import {mapMetrics, validateMetricsRecipe, inlineMetrics} from '../src/core/recipes.js';
 import {readTextFile} from '../src/core/providers.js';
 import {writeConfigAtomic} from '../src/core/admin-config.js';
 import {createNativeScenes} from '../src/core/native-scene.js';
@@ -12,7 +12,11 @@ const root = fileURLToPath(new URL('../',import.meta.url));
 const reference = path.join(root,'examples/connectors/room-temperature');
 const [command, folder, input, transformFile] = process.argv.slice(2);
 const directory = path.resolve(folder || reference);
-const read = async file => JSON.parse(await readTextFile(file));
+const read = async (file, label = 'Input') => {
+  const text = await readTextFile(file);
+  try { return JSON.parse(text); }
+  catch { throw new Error(label + ' contains invalid JSON. Check commas, quotes and brackets.'); }
+};
 
 if (command === 'create-connector') {
   if (!folder) throw new Error('Supply a new directory name');
@@ -20,8 +24,16 @@ if (command === 'create-connector') {
   for (const name of ['recipe.json','fixture.json']) await fs.copyFile(path.join(reference,name),path.join(directory,name),fs.constants.COPYFILE_EXCL);
   console.log('Edit recipe.json and fixture.json in',directory);
 } else {
-  const recipe = await read(path.join(directory,'recipe.json'));
-  const data = mapMetrics(recipe,await read(input || path.join(directory,'fixture.json')));
+  const recipe = await read(path.join(directory,'recipe.json'), 'recipe.json');
+  const live = command === 'demo' && Boolean(input) && !transformFile;
+  // A file producer may come online after the display. Let the polling
+  // provider perform the first read just like every subsequent one.
+  let payload, data;
+  if (live) validateMetricsRecipe(recipe);
+  else {
+    payload = await read(input || path.join(directory,'fixture.json'));
+    data = mapMetrics(recipe, payload);
+  }
   if (transformFile) {
     const {transform}=await import('../src/core/transform.js');
     const file=await fs.open(transformFile);
@@ -37,20 +49,38 @@ if (command === 'create-connector') {
     if (!folder || !input) throw new Error('Supply a recipe directory and input JSON file');
     const target = path.join(directory,'metrics.json');
     if (path.resolve(input) === target) throw new Error('Choose a separate input file');
-    await writeConfigAtomic(target,{...data,updatedAt:new Date().toISOString()});
+    // A conversion is not a new sensor observation.
+    const {updatedAt} = payload;
+    if (updatedAt != null && (typeof updatedAt !== 'string' || updatedAt.length > 100 || !Number.isFinite(Date.parse(updatedAt)))) {
+      throw new Error('Use a valid timestamp for updatedAt or omit it.');
+    }
+    await writeConfigAtomic(target, {...data, updatedAt:updatedAt ?? undefined, refreshedAt:new Date().toISOString()});
     console.log('Select Metrics → Local file (JSON) and use',target);
   } else if (['demo','preview','simulate'].includes(command)) {
     const temp = await fs.mkdtemp(path.join(os.tmpdir(),'castboard-preview-'));
     const configPath = path.join(temp,'castboard.config.json');
     const config = await read(path.join(root,'examples/ambient/castboard.config.json'));
-    const live = command==='demo' && input && !transformFile;
     config.plugins.readings = live
       ? {type:'metrics',provider:'file-json',path:path.resolve(input),recipe,enabled:true,refreshSeconds:15}
-      : {type:'metrics',provider:'inline',metrics:data.metrics,enabled:true,refreshSeconds:15};
+      : {type:'metrics',provider:'inline',metrics:inlineMetrics(data.metrics),enabled:true,refreshSeconds:15};
+    config.plugins.clock = {type:'clock', enabled:true, title:'Time', location:'UTC', timeZone:'UTC'};
     for (const [id,width,height] of [['office',1920,1080],['kitchen',1024,600],['small',320,240],['paper',400,300]]) {
-      const panels = [{id:'sensor',plugin:'readings',position:{column:1,row:1,width:1,height:1},options:{title:'Room',autoRotate:false,refreshSeconds:15}}];
-      if (id==='office'||id==='kitchen') panels.push({id:'time',plugin:'ambient-clock',position:{column:id==='office'?2:1,row:id==='office'?1:2,width:1,height:1}});
-      config.screens[id]={title:id,path:'/screens/'+id,type:'grid',viewport:{width,height},layout:{columns:id==='office'?2:1,rows:id==='kitchen'?2:1,padding:2,gap:2},panels};
+      const wide = id === 'office' || id === 'kitchen';
+      const inset = wide ? (id === 'office' ? 24 : 14) : 2;
+      const panels = [{
+        id:'sensor', plugin:'readings', position:{column:1,row:1,width:wide ? 3 : 1,height:1},
+        options:{
+          title:'Readings', autoRotate:false, refreshSeconds:15, largeReadings:true,
+          // A one-bit still frame has no way to activate a Next button.
+          pageSize:id === 'small' ? 1 : 2, showControls:id !== 'paper'
+        }
+      }];
+      if (wide) panels.push({id:'time', plugin:'clock', position:{column:4,row:1,width:2,height:1}});
+      config.screens[id] = {
+        title:id, path:'/screens/'+id, type:'grid', viewport:{width,height},
+        layout:{columns:wide ? 5 : 1, rows:1, padding:inset, gap:inset}, panels,
+        ...(wide ? {appearance:{panelPadding:inset * 2, fontScale:id === 'office' ? 160 : 120}} : {})
+      };
     }
     config.screens.paper.appearance = {background:'#ffffff',panelBackground:'#ffffff',textColor:'#000000',mutedColor:'#000000',accent:'#000000',borderColor:'#000000'};
     await writeConfigAtomic(configPath,config);
@@ -73,7 +103,13 @@ if (command === 'create-connector') {
     else {
       app.server.listen(0,'127.0.0.1',()=>{
         const base = 'http://127.0.0.1:'+app.server.address().port;
-        if (live) console.log('Reading JSON every 15 seconds from',path.resolve(input));
+        if (live) {
+          console.log('Reading JSON every 15 seconds from',path.resolve(input));
+          if (scene.panels[0].state === 'unavailable') {
+            console.log('Waiting for valid input. Fix the file while the gallery runs.');
+          }
+          console.log('Diagnostics',base+'/admin/inspector');
+        }
         console.log('Gallery',base,'\nEdit readings in',base+'/admin/plugins?plugin=readings');
         for (const id of ['office','kitchen','small','paper']) console.log(id,base+'/screens/'+id);
         console.log('Save a copy of this temporary config to keep edits:',configPath);

@@ -54,6 +54,7 @@ Panel overrides affect only that panel. Source credentials and content settings 
 | Show page controls | `showControls` | boolean | true |  |
 | Items per page | `pageSize` | integer; min 0; max 30 | 0 | 0 fits the panel height. Automatic pages also work on screens without touch. |
 | Decimal places | `precision` | integer; min 0; max 4 | 1 |  |
+| Large readings | `largeReadings` | boolean | false | Use larger type for one or two short readings per page in browser and image mode. Check long labels at the target size. |
 
 ## Privacy and maintenance
 
