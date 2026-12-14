@@ -1,7 +1,7 @@
 {
   "name": "Camera Alerts",
   "description": "Review camera detections supplied by the connected camera resources.",
-  "version": "1.2.1",
+  "version": "1.2.3",
   "license": "MIT",
   "category": "Dashboard panels",
   "defaultConfig": {},

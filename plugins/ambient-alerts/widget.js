@@ -1,6 +1,6 @@
 export async function mount({element,context,config}) {
  const {scope}=await import(context.source('runtime').asset('runtime.js'));
- const {document,request,resourceUrl,setInterval}=await scope(element,context,"<div class=\"card camera-alerts-card\">\n            <div class=\"camera-alerts\">\n                <div class=\"camera-alert-list\" id=\"camera-alert-list\" aria-live=\"polite\">\n                    <div class=\"camera-alert-state\">Checking recent activity\u2026</div>\n                </div>\n            </div>\n        </div><dialog id=\"camera-detection-modal\" class=\"camera-detection-modal\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"camera-detection-title\" hidden>\n        <section class=\"camera-detection-panel\">\n            <header class=\"camera-detection-head\">\n                <div class=\"camera-detection-heading\">\n                    <h2 id=\"camera-detection-title\" class=\"camera-detection-title\">Activity detected</h2>\n                    <div id=\"camera-detection-meta\" class=\"camera-detection-meta\">Outdoor camera</div>\n                </div>\n                <button id=\"camera-detection-close\" class=\"camera-detection-close\" type=\"button\" aria-label=\"Close detection preview\">\u00d7</button>\n            </header>\n            <div class=\"camera-detection-viewer\">\n                <img id=\"camera-detection-image\" alt=\"Camera detection frame\" referrerpolicy=\"no-referrer\">\n                <video id=\"camera-detection-video\" controls muted autoplay playsinline preload=\"auto\" hidden></video>\n                <div id=\"camera-detection-status\" class=\"camera-detection-status\" role=\"status\" aria-live=\"polite\">Preparing video\u2026</div>\n            </div>\n        </section>\n    </dialog>",'mission.css');
+ const {document,request,resourceUrl,setInterval}=await scope(element,context,"<div class=\"card camera-alerts-card\">\n            <div class=\"camera-alerts\">\n                <div class=\"camera-alert-list\" id=\"camera-alert-list\" aria-live=\"polite\">\n                    <div class=\"camera-alert-state\">Checking recent activity\u2026</div>\n                </div>\n            </div>\n        </div><dialog id=\"camera-detection-modal\" class=\"camera-detection-modal\" role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"camera-detection-title\" hidden>\n        <section class=\"camera-detection-panel\">\n            <header class=\"camera-detection-head\">\n                <div class=\"camera-detection-heading\">\n                    <h2 id=\"camera-detection-title\" class=\"camera-detection-title\">Activity detected</h2>\n                </div>\n                <button id=\"camera-detection-close\" class=\"camera-detection-close\" type=\"button\" aria-label=\"Close detection preview\">\u00d7</button>\n            </header>\n            <div class=\"camera-detection-viewer\">\n                <img id=\"camera-detection-image\" alt=\"Camera detection frame\" referrerpolicy=\"no-referrer\">\n                <video id=\"camera-detection-video\" controls muted autoplay playsinline preload=\"auto\" hidden></video>\n                <div id=\"camera-detection-status\" class=\"camera-detection-status\" role=\"status\" aria-live=\"polite\">Preparing video\u2026</div>\n            </div>\n            <div id=\"camera-detection-meta\" class=\"camera-detection-meta\">Outdoor camera</div>\n        </section>\n    </dialog>",'mission.css');
 
     // ===== CONFIGURATION =====
 
@@ -20,41 +20,20 @@ export async function mount({element,context,config}) {
 
     // ===== CAMERA ALERTS =====
 
-    function cameraAlertDate(folder) {
-        if (!folder || folder === 'video') return 'Recent';
-        var todayParts = new Intl.DateTimeFormat('en-GB', {
-            timeZone: calendarTimeZone,
-            year: 'numeric', month: '2-digit', day: '2-digit'
-        }).formatToParts(new Date());
-        var todayMap = {};
-        todayParts.forEach(function(part) { todayMap[part.type] = part.value; });
-        var today = todayMap.year + '-' + todayMap.month + '-' + todayMap.day;
-        if (folder === today) return 'Today';
-        var parsed = new Date(folder + 'T12:00:00');
-        if (isNaN(parsed.getTime())) return folder;
-        return parsed.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
-    }
+    const captureDate = new Intl.DateTimeFormat('en-GB', {
+        timeZone: calendarTimeZone, day: 'numeric', month: 'short', year: 'numeric'
+    });
+    const captureClock = new Intl.DateTimeFormat('en-GB', {
+        timeZone: calendarTimeZone, hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23'
+    });
 
-    function cameraAlertClock(seconds) {
-        var value = Number(seconds);
-        if (!Number.isFinite(value) || value < 0) return '';
-        var hours = Math.floor(value / 3600) % 24;
-        var minutes = Math.floor((value % 3600) / 60);
-        return String(hours).padStart(2, '0') + ':' + String(minutes).padStart(2, '0');
-    }
-
-    function cameraAlertWhen(alert) {
-        var capturedAt = Number(alert && alert.captured_at);
-        if (Number.isFinite(capturedAt) && capturedAt > 0) {
-            var captured = new Date(capturedAt * 1000);
-            var time = captured.toLocaleTimeString('en-GB', {
-                timeZone: calendarTimeZone,
-                hour: '2-digit', minute: '2-digit', hour12: false
-            });
-            return cameraAlertDate(alert.folder) + ' · ' + time;
-        }
-        var clock = cameraAlertClock(alert && alert.timestamp);
-        return cameraAlertDate(alert && alert.folder) + (clock ? ' · ' + clock : '');
+    function captureLabel(alert) {
+        // ClearCam's timestamp is a position in the recording. Only captured_at is wall-clock time.
+        const raw = alert.captured_at;
+        const seconds = typeof raw === 'number' || typeof raw === 'string' ? Number(raw) : NaN;
+        const date = new Date(seconds * 1000);
+        if (!(seconds > 0) || !Number.isFinite(date.getTime())) return null;
+        return { day: captureDate.format(date), clock: captureClock.format(date), iso: date.toISOString() };
     }
 
     function cameraAlertKind(alert) {
@@ -97,7 +76,8 @@ export async function mount({element,context,config}) {
             var rawUrl = String(alert.url || '');
             var imageUrl = rawUrl ? encodeURI('/clearcam' + (rawUrl.charAt(0) === '/' ? rawUrl : '/' + rawUrl)) : '';
             var alertCamera = alert.cam_name || cameraName || 'Outdoor camera';
-            var when = cameraAlertWhen(alert);
+            const captured = captureLabel(alert);
+            const when = captured ? captured.day + ' · ' + captured.clock : 'Capture time unavailable';
             var kind = cameraAlertKind(alert);
             var preview = encodeURIComponent(JSON.stringify({
                 imageUrl: imageUrl,
@@ -111,10 +91,11 @@ export async function mount({element,context,config}) {
                 '<div class="camera-alert-media">' +
                     (imageUrl ? '<img class="camera-alert-thumb" src="' + escapeHtml(resourceUrl(imageUrl)) + '" alt="' + escapeHtml(kind.title) + '" referrerpolicy="no-referrer">' : '<div class="camera-alert-thumb"></div>') +
                     '<span class="camera-alert-badge ' + escapeHtml(kind.kind) + '">' + escapeHtml(kind.badge) + '</span>' +
+                    (captured ? '<time class="camera-alert-captured" datetime="' + captured.iso + '">' + captured.clock + '</time>' : '') +
                     '<span class="camera-alert-open" aria-hidden="true"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M4 2.7v10.6c0 .7.8 1.1 1.4.7l7.8-5.3c.5-.3.5-1.1 0-1.4L5.4 2C4.8 1.6 4 2 4 2.7Z"/></svg></span>' +
                 '</div>' +
                 '<div class="camera-alert-copy">' +
-                    '<div class="camera-alert-time">' + escapeHtml(when) + ' · ' + escapeHtml(alertCamera) + '</div>' +
+                    '<div class="camera-alert-time">' + escapeHtml(captured ? captured.day : when) + ' · ' + escapeHtml(alertCamera) + '</div>' +
                 '</div>' +
             '</button>';
         }).join('');
