@@ -1484,7 +1484,7 @@
             z-index: 2;
             left: 9px;
             right: 9px;
-            bottom: 8px;
+            top: 8px;
             display: flex;
             align-items: center;
             justify-content: space-between;
@@ -1623,6 +1623,20 @@
         .camera-alert-badge.vehicle { background: #facc15; }
         .camera-alert-badge.animal { background: #b5e6b3; }
 
+        .camera-alert-captured {
+            position: absolute;
+            left: 5px;
+            bottom: 6px;
+            padding: 2px 4px;
+            border-radius: 3px;
+            background: rgba(0, 0, 0, .85);
+            color: #fff;
+            font: 600 12px/1.2 sans-serif;
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+            pointer-events: none;
+        }
+
         .camera-alert-open {
             position: absolute;
             right: 7px;
@@ -1719,7 +1733,9 @@
         }
 
         .camera-detection-meta {
-            margin-top: 5px;
+            flex: none;
+            padding: 6px 12px;
+            text-align: center;
             color: var(--text-muted);
             font: 600 12px 'IBM Plex Mono', monospace;
             letter-spacing: 0.45px;
