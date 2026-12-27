@@ -4,11 +4,15 @@ import { configRevision } from './admin-config.js';
 
 const fail = (message, statusCode = 422) => Object.assign(new Error(message), { statusCode, code: 'INVALID_DELIVERY' });
 
-export function displayBaseUrl(config, addresses = os.networkInterfaces()) {
+export function displayBaseUrl(config, addresses) {
   if (config.server.publicUrl) return config.server.publicUrl.replace(/\/$/, '');
   const host = config.server.host || '0.0.0.0';
   if (['localhost', '::1'].includes(host) || /^127\./.test(host)) return null;
   if (!['0.0.0.0', '::'].includes(host)) return `http://${host.includes(':') ? `[${host}]` : host}:${config.server.port}`;
+  // Some container runtimes restrict network enumeration. Keep local dashboards usable.
+  if (addresses === undefined) {
+    try { addresses = os.networkInterfaces(); } catch { return null; }
+  }
   const candidates = Object.values(addresses).flat().filter(item => item?.family === 'IPv4' && !item.internal);
   const address = candidates.find(item => /^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(item.address)) || candidates[0];
   return address ? `http://${address.address}:${config.server.port}` : null;

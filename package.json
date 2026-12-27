@@ -1,11 +1,11 @@
 {
   "name": "castboard",
-  "version": "0.14.1",
+  "version": "0.14.2",
   "description": "An open-source visual dashboard builder for Google Cast, smart displays, ESP32 screens, wall tablets, and kiosks.",
   "type": "module",
   "private": true,
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "init": "node scripts/init.mjs",
@@ -15,8 +15,19 @@
     "doctor": "node scripts/doctor.mjs",
     "mcp": "node src/mcp.js",
     "test": "node --test",
+    "test:connectors": "node --test test/connector-examples.test.js test/maker.test.js test/workbench.test.js",
     "check": "node scripts/check.mjs && node scripts/plugin-docs.mjs --check",
-    "docs:plugins": "node scripts/plugin-docs.mjs"
+    "docs:plugins": "node scripts/plugin-docs.mjs",
+    "demo": "node scripts/maker.mjs demo",
+    "demo:spotify": "node scripts/spotify-demo.mjs",
+    "create-connector": "node scripts/maker.mjs create-connector",
+    "check-connector": "node scripts/maker.mjs check-connector",
+    "preview": "node scripts/maker.mjs preview",
+    "refresh-connector": "node scripts/maker.mjs refresh-connector",
+    "account": "node scripts/account.mjs",
+    "chime": "node scripts/chime.mjs",
+    "catalog": "node scripts/catalog.mjs",
+    "simulate": "node scripts/maker.mjs simulate"
   },
   "keywords": [
     "dashboard",

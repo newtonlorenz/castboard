@@ -1,4 +1,4 @@
-FROM node:22-alpine
+FROM node:24-alpine
 
 WORKDIR /app
 COPY --chown=node:node package.json LICENSE README.md SECURITY.md castboard.config.example.json ./
@@ -9,6 +9,7 @@ COPY --chown=node:node screen-types ./screen-types
 COPY --chown=node:node cast-protocols ./cast-protocols
 COPY --chown=node:node display-adapters ./display-adapters
 COPY --chown=node:node scripts ./scripts
+COPY --chown=node:node catalog ./catalog
 COPY --chown=node:node docs ./docs
 
 RUN mkdir -p /data && chown node:node /data && chmod +x /app/scripts/docker-entrypoint.sh

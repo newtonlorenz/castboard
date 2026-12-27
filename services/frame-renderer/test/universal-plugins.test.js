@@ -35,6 +35,9 @@ test('universal panels adapt, rotate without refresh starvation and keep readers
  const adminPolicy=(await fetch(origin+'/admin')).headers.get('content-security-policy');assert.match(adminPolicy,/frame-src 'self';/);assert.ok(!adminPolicy.includes(remoteOrigin));
  // Upstream requests happen more often than rotation: updates must not postpone it.
  await page.route('**/api/runtime-config',async route=>{const response=await route.fetch(),body=await response.json();body.screens.news.panels[0].options.refreshSeconds=1;body.screens.noticeboard.panels[0].options={rotationSeconds:1,refreshSeconds:1};await route.fulfill({response,json:body});});
+ // The slideshow click leaves the pointer inside the next full-screen
+ // widget in some Chromium builds. Hover deliberately suspends rotation.
+ await page.mouse.move(0, 0);
  await page.goto(origin+'/news');const first=await page.locator('.news-story strong').textContent();await page.waitForTimeout(5500);assert.notEqual(await page.locator('.news-story strong').textContent(),first);
  await page.goto(origin+'/weather');await page.waitForTimeout(5500);assert.match(await page.locator('.widget').innerText(),/Next 7 days/);
  await page.goto(origin+'/calendar');await page.locator('[data-step="1"]').click();const selected=await page.locator('.calendar-event strong').textContent();assert.notEqual(selected,'Product review');await page.waitForTimeout(5500);assert.equal(await page.locator('.calendar-event strong').textContent(),selected);

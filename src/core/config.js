@@ -39,6 +39,15 @@ export function expandEnvironment(value, env = process.env) {
   });
 }
 
+// Use the same environment overrides at startup and after every live save.
+export function resolveRuntimeConfig(raw, env = process.env) {
+  const config = expandEnvironment(raw, env);
+  if (env.CASTBOARD_ADMIN_TOKEN) {
+    config.admin = { ...(config.admin || {}), enabled: true, allowLan: true, token: env.CASTBOARD_ADMIN_TOKEN };
+  }
+  return validateConfig(config);
+}
+
 function assertObject(value, label) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new Error(`${label} must be an object`);
@@ -51,6 +60,10 @@ const SHADOWS = new Set(['none', 'soft', 'deep']);
 
 function validateAppearance(appearance, label, panel = false) {
   assertObject(appearance, label);
+  if (appearance.displayMode !== undefined && !['visual', 'text'].includes(appearance.displayMode)) throw new Error(`${label}.displayMode must be visual or text`);
+  for (const [field, max] of [['textColumns', 240], ['textRows', 120]]) {
+    if (appearance[field] !== undefined && (!Number.isInteger(appearance[field]) || appearance[field] < 1 || appearance[field] > max)) throw new Error(`${label}.${field} must be an integer from 1 to ${max}`);
+  }
   for (const field of APPEARANCE_COLORS) {
     if (appearance[field] !== undefined && !/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(appearance[field])) throw new Error(`${label}.${field} must be a hex color`);
   }
@@ -80,6 +93,9 @@ export function validateConfig(config) {
     assertObject(plugin, `plugins.${id}`);
     if (plugin.type !== undefined && !/^[a-z][a-z0-9-]*$/.test(plugin.type)) throw new Error(`plugins.${id}.type must be an extension ID`);
     if (plugin.bindings !== undefined && (!plugin.bindings || Object.values(plugin.bindings).some(value => typeof value !== 'string' || !/^[a-z][a-z0-9-]*$/.test(value)))) throw new Error(`plugins.${id}.bindings must reference instance IDs`);
+    if (plugin.browserGrants !== undefined && (!Array.isArray(plugin.browserGrants) || plugin.browserGrants.some(v=>!['data','action','stream'].includes(v)))) throw new Error('Invalid browserGrants');
+    if (plugin.persistLastGood!==undefined && typeof plugin.persistLastGood!=='boolean') throw new Error('persistLastGood must be boolean');
+    if (plugin.staleMs !== undefined && (!Number.isSafeInteger(plugin.staleMs) || plugin.staleMs < 0 || plugin.staleMs > 86400000)) throw new Error('staleMs must be between zero and one day');
     if (plugin.cacheMs !== undefined && (!Number.isFinite(plugin.cacheMs) || plugin.cacheMs < 0)) throw new Error(`plugins.${id}.cacheMs must be nonnegative`);
   }
   if (config.admin !== undefined) {
@@ -176,11 +192,7 @@ export function loadConfig(options = {}) {
   } catch (error) {
     throw new Error(`Unable to load configuration at ${filePath}: ${error.message}`);
   }
-  const expanded = expandEnvironment(raw, env);
-  if (env.CASTBOARD_ADMIN_TOKEN) {
-    expanded.admin = { ...(expanded.admin || {}), enabled: true, allowLan: true, token: env.CASTBOARD_ADMIN_TOKEN };
-  }
-  const config = validateConfig(expanded);
+  const config = resolveRuntimeConfig(raw, env);
   return { config, rawConfig: raw, configPath: filePath, configDir: path.dirname(filePath) };
 }
 

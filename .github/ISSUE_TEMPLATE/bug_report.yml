@@ -12,14 +12,14 @@ body:
   - type: textarea
     attributes:
       label: Reproduction
-      description: Provide the smallest safe configuration or steps that reproduce the issue.
+      description: Include the smallest safe steps and the display size. For mappings, use made-up field names and values. Never attach a live export.
     validations:
       required: true
   - type: input
     attributes:
       label: Castboard and Node versions
-      placeholder: Castboard 0.6.0, Node 22.0.0
+      placeholder: Castboard version or commit, Node version
   - type: dropdown
     attributes:
       label: Delivery target
-      options: [Browser preview, Google Cast, Kiosk/direct URL, HTTP webhook, Custom protocol]
+      options: [Browser preview, Google Cast, Kiosk/direct URL, ESP32 native, Rendered image, E-paper preview, Maker CLI, HTTP webhook, Custom protocol]

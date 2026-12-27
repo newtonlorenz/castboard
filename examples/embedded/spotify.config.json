@@ -1,0 +1,28 @@
+{
+  "server": {"host":"127.0.0.1","port":8787},
+  "branding": {"name":"Castboard","timeZone":"Europe/Madrid"},
+  "defaultScreen": "home",
+  "plugins": {
+    "clock": {"enabled":true,"hour12":false},
+    "weather": {"enabled":true,"provider":"demo"},
+    "solar": {"enabled":true,"provider":"demo"},
+    "spotify": {"enabled":true,"provider":"demo","deviceName":"Living Room","refreshSeconds":10}
+  },
+  "screens": {
+    "home": {
+      "title":"Room overview", "path":"/", "type":"grid", "viewport":{"width":320,"height":240},
+      "layout":{"columns":12,"rows":12,"padding":4,"gap":4},
+      "appearance":{
+        "background":"#0a1110","panelBackground":"#15231f","textColor":"#f2faf6",
+        "mutedColor":"#acc1bd","borderColor":"#263b34","accent":"#98edc3",
+        "radius":9,"panelPadding":6
+      },
+      "panels":[
+        {"id":"clock","plugin":"clock","position":{"column":1,"row":1,"width":5,"height":4},"options":{"compact":true}},
+        {"id":"music","plugin":"spotify","position":{"column":6,"row":1,"width":7,"height":4},"options":{"view":"remote"}},
+        {"id":"weather","plugin":"weather","position":{"column":1,"row":5,"width":5,"height":8},"options":{"compact":true}},
+        {"id":"solar","plugin":"solar","position":{"column":6,"row":5,"width":7,"height":8},"options":{"compact":true}}
+      ]
+    }
+  }
+}

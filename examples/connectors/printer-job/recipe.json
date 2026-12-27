@@ -1,0 +1,8 @@
+{
+  "version": "1.0.0",
+  "contract": "metrics@1",
+  "fields": [
+    {"path":"job.progress","label":"Progress","unit":"%"},
+    {"path":"job.remainingMinutes","label":"Time left","unit":"min"}
+  ]
+}

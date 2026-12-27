@@ -6,7 +6,7 @@ import { readPluginManifest, privateField } from './plugin-admin.js';
 import {validatePluginConnections} from './plugin-connections.js';
 
 const VALID_ID = /^[a-z][a-z0-9-]*$/;
-const OPTIONAL_HOOKS = ['publicConfig', 'getData', 'action', 'stream', 'handleRequest', 'dispose', 'nativeView'];
+const OPTIONAL_HOOKS = ['publicConfig', 'getData', 'action', 'stream', 'handleRequest', 'dispose', 'nativeView', 'connectionIssue'];
 
 function validateDescriptor(plugin, id) {
   if (!plugin || plugin.id !== id || !VALID_ID.test(plugin.id)) throw new Error(`Plugin ID mismatch in ${id}`);
@@ -14,6 +14,12 @@ function validateDescriptor(plugin, id) {
   for (const hook of OPTIONAL_HOOKS) {
     if (plugin[hook] !== undefined && typeof plugin[hook] !== 'function') throw new Error(`Plugin ${id}.${hook} must be a function`);
   }
+}
+
+export async function disposePlugins(plugins) {
+  await Promise.allSettled(plugins.map(async plugin => {
+    if (typeof plugin?.dispose === 'function') await plugin.dispose();
+  }));
 }
 
 export async function discoverPlugins({ pluginsDir, config, context, reuse = [] }) {
@@ -69,7 +75,7 @@ export async function discoverPlugins({ pluginsDir, config, context, reuse = [] 
   validatePluginConnections(plugins, config);
   validatePanels(config, plugins);
   return plugins;
-  }catch(error){await Promise.allSettled(created.map(plugin=>plugin.dispose?.()));throw error;}
+  }catch(error){await disposePlugins(created);throw error;}
 }
 
 export function pluginMap(plugins) {
@@ -87,6 +93,7 @@ export function validatePanels(config, plugins) {
       if (panel.source && !instances.get(panel.source)?.getData) throw new Error(`Panel ${panel.id} references missing source: ${panel.source}`);
       const view = instances.get(panel.plugin);
       const source = instances.get(panel.source || (panel.bindings?.[view.publicConfig?.().sourceAlias]) || view.defaultSource || panel.plugin);
+      if (panel.source && ['metrics','status-board'].includes(view.type) && source?.contract && view.contract !== source.contract) throw new Error(`Panel ${panel.id} requires ${view.contract}`);
       if (view.inputContract && view.inputContract !== source?.contract) throw new Error(`Panel ${panel.id} requires ${view.inputContract}, received ${source?.contract || 'untyped source'}`);
       if (panel.interaction?.type === 'action') {
         const source = instances.get(panel.interaction.source || panel.source || panel.plugin);

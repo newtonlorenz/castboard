@@ -18,3 +18,5 @@ coverage
 *.key
 *.pem
 .DS_Store
+
+**/.castboard-cache

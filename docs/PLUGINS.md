@@ -50,9 +50,15 @@ Add the plugin to `plugins` and place it in any screen's `panels` with an explic
 - Widgets should use `unavailable()` and continue refreshing after transient failure. The shared `schedule()` helper prevents overlapping refreshes when a provider is slow.
 - Use the bounded helpers in `src/core/providers.js` for remote or file-backed data. Do not call unbounded `response.text()`/`response.json()` for provider payloads.
 
+For service adapters that need reconnect/restart coordination, see [provider recovery](PROVIDER-RECOVERY.md).
+
 For external packages, independently configured instances, separate sources and views, schema-driven options, declared assets and managed cleanup, see [extension contracts and lifecycle](extensions.md).
 
 ## Appearance and internal frames
+
+Studio’s **Display mode** controls whether a dashboard or panel renders in **Visual** or **Text only** mode. Text panels show readings without artwork, video, charts or embedded playback controls. A panel can override the dashboard default. Set **Character columns** and **Character rows** to wrap, crop and pad the output to a fixed grid. Text defaults to monospace. Counts use Unicode code points and glyph widths still depend on the font. This setting applies to browser dashboards and browser-rendered frames.
+
+Bundled text formats cover clock, weather, energy, health, calendar, portfolio, camera status, media and news. Other plugins can export `mountText({ config, context, panel, write })` from their browser module. Use `write()` with strings and register timers and listeners through the existing widget context. If no hook is provided, data plugins show a bounded list of labelled values and browser-only plugins show “No text data”.
 
 Studio passes explicit screen and panel appearance to each widget as inline styles and CSS variables. Use `--font-family`, `--heading-font-family`, `--accent`, `--text`, `--muted`, `--good`, `--bad`, `--line` and the `--panel-*` properties rather than hardcoded presentation. Explicit panel values override screen values; omitted values preserve plugin defaults. `--castboard-text-scale` contains the combined screen/panel scale for modules with fixed-pixel typography.
 

@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/newtonlorenz/castboard/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/newtonlorenz/castboard/ci.yml?branch=main&style=flat-square&labelColor=07100F"></a>
   <a href="https://github.com/newtonlorenz/castboard/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/newtonlorenz/castboard?style=flat-square&labelColor=07100F&color=8EE6C2"></a>
-  <img alt="Node.js 20+" src="https://img.shields.io/badge/Node.js-20%2B-5FA04E?style=flat-square&logo=nodedotjs&logoColor=white">
+  <img alt="Node.js 22+" src="https://img.shields.io/badge/Node.js-22%2B-5FA04E?style=flat-square&logo=nodedotjs&logoColor=white">
   <img alt="Zero runtime dependencies" src="https://img.shields.io/badge/runtime_dependencies-0-8EE6C2?style=flat-square&labelColor=07100F">
   <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-59D8E6?style=flat-square&labelColor=07100F">
   <img alt="Google Cast, kiosk, and webhook targets" src="https://img.shields.io/badge/screens-Cast%20%7C%20kiosk%20%7C%20webhook-8EE6C2?style=flat-square&labelColor=07100F">
@@ -45,9 +45,19 @@ Most smart-display dashboards make you choose between a polished but rigid produ
 | **Privacy** | Provider credentials and receiver details stay server-side |
 | **Runtime** | Node.js, zero production packages, no build step |
 
+## Try your first connector
+
+Run `npm run demo` with Node.js 22+ and open **Start here**. Enter `0` and choose **Send reading**. Desktop, Kitchen and Tiny e-ink should all show **0 °C**. Try **Make stale**, **Remove field** and **Send null** to see how each display handles old, missing and unknown data. The [five-minute lab](docs/MAKER.md#five-minute-lab) runs locally with a temporary sample and needs no accounts or hardware.
+
+Want to use your own JSON? [Build a mapping in the browser](docs/MAKER.md#build-a-mapping-in-the-browser) from a synthetic sample. Pick numeric fields, name them and download a reusable recipe. Try the [printer example](examples/connectors/README.md) to see how zero progress and an unknown finish time look on different displays.
+
+For a 320 × 240 touchscreen, [practice reconnecting a speaker](docs/SPOTIFY-REMOTE.md#practice-reconnecting) with `npm run demo:spotify -- --recovery`. It runs locally with simulated playback.
+
+**Plugins → Recipes** lets you inspect ten signed data mappings and add a sample without running third-party JavaScript. [Browse the recipe source](catalog/recipes.json) or try `npm run catalog -- list`. The optional [account and display guide](docs/MAKER.md) covers OAuth, paired browsers, offline retention and hardware previews.
+
 ## See it in 60 seconds
 
-You need Git and Node.js 20 or newer:
+You need Git and Node.js 22 or newer:
 
 ```sh
 git clone https://github.com/newtonlorenz/castboard.git
@@ -82,7 +92,7 @@ with validation before saving and the project guides available directly to AI.
 Start Castboard, then connect `node /absolute/path/to/castboard/src/mcp.js` in your
 MCP client. See the guide for Codex setup, all tools and credential handling.
 
-Use **Plugins** to browse 42 bundled packages, install independent copies, configure providers and protected credentials, connect sources, test data and see screen usage. Changes apply when you save. Every bundled plugin includes editable settings, display options where relevant, documentation and MIT licence metadata. Library also discovers trusted packages installed locally; it does not download code from a hosted marketplace.
+Use **Plugins** to browse bundled packages, install independent copies, configure providers and protected credentials, connect sources, test data and see screen usage. Changes apply when you save. Every bundled plugin includes editable settings, display options where relevant, documentation and MIT licence metadata. Library also discovers trusted packages installed locally; it does not download code from a hosted marketplace.
 
 The Ambient collection includes eleven richer displays with independent sources and shared styling. Try its [demo configuration](examples/ambient/castboard.config.json), or see [plugin setup and sharing](docs/PLUGINS.md) and the [integration ownership model](docs/INTEGRATION-ARCHITECTURE.md).
 
@@ -145,7 +155,7 @@ The starter configuration demonstrates every first-party visual module:
 | Weather | Demo, Open-Meteo, HTTP JSON, file JSON |
 | Solar | Demo, Fronius, HTTP JSON, file JSON |
 | Recovery | Demo, HTTP JSON, file JSON |
-| Spotify | Demo, `spotify_player` CLI, HTTP JSON, file JSON |
+| Spotify | Demo, [Spotify Connect touch remote](docs/SPOTIFY-REMOTE.md), `spotify_player` CLI, HTTP JSON, file JSON |
 | Sonos | Demo, Sonos HTTP bridge, HTTP JSON, file JSON |
 | Stocks | Demo, Alpha Vantage free-key watchlist, HTTP JSON, file JSON |
 | Calendar | Demo, ICS, HTTP JSON, file JSON |
@@ -204,7 +214,9 @@ Castboard validates extension IDs and contracts during startup, serves browser w
 
 ## Spotify with local speakers
 
-Spotify is independent of Sonos. Its native provider uses [`spotify_player`](https://github.com/aome510/spotify-player), which can control Spotify Connect or stream through the audio output of the machine running it. A Spotify Premium account and one-time authentication are required.
+For an ESP32 touchscreen, try `npm run demo:spotify`. Tap the Spotify tile to control simulated playback or choose a playlist. The [Spotify Connect remote](docs/SPOTIFY-REMOTE.md) can target one active speaker by name, including a Sonos room when Spotify exposes it for playback control.
+
+For audio on the Castboard host, the CLI provider uses [`spotify_player`](https://github.com/aome510/spotify-player), which can control Spotify Connect or stream through the audio output of the machine running it. A Spotify Premium account and one-time authentication are required.
 
 ```sh
 # macOS
@@ -234,7 +246,7 @@ Sonos remains available separately:
 
 Google Cast delivery uses [`catt`](https://github.com/skorokithakis/catt). Install it first with `pipx install catt`, then use `/setup` to discover receiver names. URL and webhook targets require no additional software.
 
-The starter screens deliberately contain no fake receivers. In Connections, discover a device, copy its target JSON into the chosen screen's `targets` array, restart Castboard, and then cast:
+The starter screens deliberately contain no fake receivers. In Connections, discover a device, add it to a dashboard, and then cast:
 
 ```sh
 npm run cast -- home
@@ -336,7 +348,7 @@ renderer, receiver library, protocol and hardware requirements.
 
 ## Reusable plugins
 
-The [plugin catalog](docs/PLUGIN-CATALOG.md) describes all 42 bundled display plugins, dashboard panels, source connectors and support packages. Rename installed copies, choose data sources and content filters, and reuse the same source with different panel settings. News Reader replaces the old Office Wire naming while retaining package IDs for existing configurations. Noticeboard and Countdown cover announcements, welcome screens and event timing.
+The [plugin catalog](docs/PLUGIN-CATALOG.md) describes the bundled display plugins, dashboard panels, source connectors and support packages. Rename installed copies, choose data sources and content filters, and reuse the same source with different panel settings. News Reader replaces the old Office Wire naming while retaining package IDs for existing configurations. Noticeboard and Countdown cover announcements, welcome screens and event timing.
 
 Try [sample layouts for households and shared spaces](examples/community/README.md). Each package guide is generated from its settings so names, accepted values and defaults stay current.
 

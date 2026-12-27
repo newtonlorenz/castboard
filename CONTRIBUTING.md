@@ -10,6 +10,10 @@ Thanks for helping improve Castboard.
 
 Plugins should fail soft: a missing backend should produce a useful unavailable state without taking down a screen.
 
+## Contribute a connector example
+
+A useful first contribution is a [synthetic example](examples/connectors/README.md) with a fixture, a mapping and the expected readings. Run `npm run test:connectors` with Node.js 22+ from the root. The test discovers new examples automatically. No provider account, signing key, browser install or hardware is required. Describe the data shape and any real provider limitations in your pull request. Keep changes to the signed catalog separate.
+
 ## Browser and receiver checks
 
 The core has no runtime npm dependencies. Browser integration tests use the

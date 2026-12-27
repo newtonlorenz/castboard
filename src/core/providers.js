@@ -16,7 +16,7 @@ export function validateProviderConfig(pluginId, config, providers) {
 }
 
 export async function readTextFile(filePath, maxBytes = MAX_PROVIDER_BYTES) {
-  const file = await fs.open(filePath, 'r').catch(() => { throw new Error('Provider file cannot be opened. Check its path and permissions.'); });
+  const file = await fs.open(filePath, 'r').catch(() => { throw Object.assign(new Error('Provider file cannot be opened. Check its path and permissions.'), {code:'SOURCE_FILE_UNAVAILABLE'}); });
   try {
     // Bound allocation even when a file grows after the stat or is a special file.
     const data = Buffer.alloc(maxBytes + 1);
@@ -47,7 +47,10 @@ async function withTimeout(timeoutMs, externalSignal, operation) {
 
 async function readResponseBody(response, maxBytes) {
   const declaredLength = Number(response.headers.get('content-length'));
-  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) throw new Error(`Provider response exceeds ${maxBytes} bytes`);
+  if (Number.isFinite(declaredLength) && declaredLength > maxBytes) {
+    await response.body?.cancel();
+    throw new Error(`Provider response exceeds ${maxBytes} bytes`);
+  }
   if (!response.body) return '';
   const reader = response.body.getReader();
   const chunks = [];
@@ -96,6 +99,20 @@ export async function fetchJson(url, options = {}, timeoutMs = 8000, maxBytes = 
   return body;
 }
 
+// Clearcam returns useful, explicit degraded health with HTTP 503.
+// Preserve only that documented status; unrelated HTTP/parse failures still fail.
+export async function fetchCameraHealth(url, options = {}, timeoutMs = 8000) {
+  const { response, text } = await fetchText(url, {
+    ...options, headers: { Accept: 'application/json', ...(options.headers || {}) },
+  }, timeoutMs);
+  let health;
+  try { health = JSON.parse(text); } catch { throw new Error('Camera health returned invalid JSON'); }
+  const degraded = response.status === 503 && health?.status === 'degraded' && Array.isArray(health.cameras);
+  if (!response.ok && !degraded) throw new Error(`Camera health returned HTTP ${response.status}`);
+  if (!health || !Array.isArray(health.cameras)) throw new Error('Camera health response is invalid');
+  return health;
+}
+
 export async function readJsonSource(config, context) {
   if (config.provider === 'http-json') {
     if (!config.url) throw new Error('http-json provider requires url');
@@ -104,7 +121,12 @@ export async function readJsonSource(config, context) {
   if (config.provider === 'file-json') {
     if (!config.path) throw new Error('file-json provider requires path');
     const filePath = path.resolve(context.configDir, config.path);
-    return JSON.parse(await readTextFile(filePath));
+    const text = await readTextFile(filePath);
+    try { return JSON.parse(text); }
+    catch {
+      // JSON.parse can include part of the private file in the syntax error.
+      throw Object.assign(new Error('The source file contains invalid JSON. Check commas, quotes and brackets.'), {code:'INVALID_SOURCE_JSON'});
+    }
   }
   throw new Error(`Unsupported JSON provider: ${config.provider}`);
 }

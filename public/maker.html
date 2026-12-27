@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>First reading · Castboard</title>
+  <link rel="icon" href="/assets/castboard-logo.svg">
+  <link rel="stylesheet" href="/admin/maker.css">
+  <script type="module" src="/admin/maker.js"></script>
+</head>
+<body>
+  <header>
+    <nav aria-label="Demo">
+      <strong><img src="/assets/castboard-logo.svg" width="32" height="32" alt="">Castboard</strong>
+      <a href="/">Gallery</a>
+      <a href="/admin/inspector">Diagnostics</a>
+    </nav>
+  </header>
+  <main>
+    <h1>One reading, three screens</h1>
+    <p>Change the temperature to update all three previews. The demo uses a temporary JSON file on this computer.</p>
+    <form>
+      <fieldset disabled>
+        <legend>Room temperature (°C)</legend>
+        <div class="actions">
+          <input type="number" aria-label="Room temperature (°C)" min="-99.9" max="99.9" step="0.1" required>
+          <button value="fresh">Send reading</button>
+          <button value="stale">Make stale</button>
+          <button value="missing">Remove field</button>
+          <button value="unknown">Send null</button>
+        </div>
+      </fieldset>
+      <p role="status">Opening the local sample…</p>
+    </form>
+    <section aria-label="Screen previews">
+      <article>
+        <h2><a href="/screens/office" target="_blank" rel="noopener">Desktop</a> <span>1920 × 1080</span></h2>
+        <div class="screen"><iframe title="Desktop" width="1920" height="1080"></iframe></div>
+        <p>Loading…</p>
+      </article>
+      <article>
+        <h2><a href="/screens/kitchen" target="_blank" rel="noopener">Kitchen</a> <span>1024 × 600</span></h2>
+        <div class="screen"><iframe title="Kitchen" width="1024" height="600"></iframe></div>
+        <p>Loading…</p>
+      </article>
+      <article>
+        <h2><a href="/screens/tiny" target="_blank" rel="noopener">Tiny e-ink</a> <span>200 × 200</span></h2>
+        <div class="screen"><iframe title="Tiny e-ink" width="200" height="200"></iframe></div>
+        <p>Loading…</p>
+      </article>
+    </section>
+    <details>
+      <summary>Try your own JSON file</summary>
+      <p>In a second terminal at the project root, create a connector and start its own gallery.</p>
+      <pre>npm run create-connector -- my-sensor
+npm run demo -- my-sensor my-sensor/fixture.json</pre>
+      <p>Open the new screen links. Save <code>{"room":{"temperature":0}}</code> in <code>my-sensor/fixture.json</code>.
+        Look for 0 °C within 15 seconds. Use the new <strong>Edit readings</strong> link to map other fields.</p>
+    </details>
+  </main>
+</body>
+</html>

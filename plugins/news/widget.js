@@ -57,7 +57,7 @@ export function mount({ element, config, context }) {
       const data = await context.data();
       if (!Array.isArray(data.stories)) throw new Error('News source must return stories');
       const selected = current(); stories = data.stories.slice(0,config.maxStories || 40); error = ''; freshness = data.stale ? 'Previous update' : data.failedFeeds ? 'Some sources unavailable' : '';
-      element.dataset.freshness = data.stale ? 'stale' : 'current';
+      element.dataset.freshness = data.stale ? 'stale' : 'live';
       if (!stories.some(item=>(item.category || 'News') === category)) category = 'All';
       const nextIndex = visibleStories().findIndex(item=>item.id && item.id === selected?.id || item.url && item.url === selected?.url);
       index = nextIndex < 0 ? index : nextIndex;

@@ -1,3 +1,5 @@
+import { createDemo } from './demo.js';
+import { createConnect } from './connect.js';
 import { nativeViews } from '../../src/core/native-views.js';
 import path from 'node:path';
 import { readJsonSource, validateProviderConfig } from '../../src/core/providers.js';
@@ -45,22 +47,26 @@ async function runSpotify(config, context, args) {
 }
 
 export function createPlugin({ config, context }) {
-  validateProviderConfig('spotify', config, ['demo', 'spotify-player', 'http-json', 'file-json']);
-  const controllable = config.provider === 'demo' || config.provider === 'spotify-player';
-  return {
+  validateProviderConfig('spotify', config, ['demo', 'spotify-connect', 'spotify-player', 'http-json', 'file-json']);
+  const connect = config.provider === 'spotify-connect';
+  const player = connect ? createConnect({config, normalize:normalizeSpotifyPlayback})
+    : config.provider === 'demo' ? createDemo(config) : null;
+  const controllable = Boolean(player) || config.provider === 'spotify-player';
+  const descriptor = {
     id: 'spotify',
     nativeView: nativeViews.spotify,
-    assets: ['style.css'],
-    styles: ['style.css'],
+    assets: ['style.css', 'remote.js', 'remote.css'],
+    styles: ['style.css', 'remote.css'],
     name: 'Spotify',
-    publicConfig: () => ({ title: config.title || 'Spotify', controllable,showControls:config.showControls!==false }),
+    publicConfig: () => ({
+      title:config.title || 'Spotify', controllable, showControls:config.showControls !== false,
+      remote:Boolean(player), ...(connect ? {pairedOnly:true, view:'remote'} : {})
+    })
+  };
+  if (player) return {...descriptor, ...player};
+  return {
+    ...descriptor,
     async getData() {
-      if (config.provider === 'demo') return normalizeSpotifyPlayback({
-        is_playing: true,
-        device: { name: config.deviceName || 'Local speakers', volume_percent: 34 },
-        item: { name: 'A New Morning', artists: [{ name: 'The Castboard Ensemble' }], album: { name: 'Home Signals', images: [] }, duration_ms: 218000 },
-        progress_ms: 74000,
-      });
       if (config.provider === 'spotify-player') {
         const { stdout } = await runSpotify(config, context, ['get', 'key', 'playback']);
         let playback;

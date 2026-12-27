@@ -1,0 +1,6 @@
+{
+  "metrics": [
+    {"label":"Progress","value":0,"unit":"%"},
+    {"label":"Time left","value":null,"unit":"min"}
+  ]
+}

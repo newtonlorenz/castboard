@@ -1,3 +1,4 @@
+import {spotifyTile} from '../../plugins/spotify/native.js';
 import {clockTimes} from '../../plugins/clock/model.js';
 import {displayForecast} from '../../plugins/weather/forecast.js';
 import {calendarEvents} from '../../plugins/calendar/events.js';
@@ -8,7 +9,7 @@ const line = (text, kind = 'body') => ({ text: String(text ?? '').slice(0, 240),
 const list = (items, format) => (Array.isArray(items) ? items : []).slice(0, 12).map(format);
 const view = (title, lines) => ({ title, lines: lines.filter(item => item?.text) });
 const media = (name, {data, options}) => ({...view(options.title || name, [line(data.title || 'Nothing playing'), line(data.artist), line(data.playing ? 'Playing' : 'Paused', 'muted')]),
-  ...(options.controllable && options.showControls !== false ? {controls:[{label:'Previous',action:'previous'},{label:data.playing?'Pause':'Play',action:'toggle'},{label:'Next',action:'next'}]} : {}),
+  ...(options.controllable && data.controllable !== false && options.showControls !== false ? {controls:[{label:'Previous',action:'previous'},{label:data.playing?'Pause':'Play',action:'toggle'},{label:'Next',action:'next'}]} : {}),
 });
 export const nativeViews = {
   clock({ options, branding, now = new Date() }) {
@@ -60,6 +61,6 @@ export const nativeViews = {
     const recovery = options.showRecovery === false ? null : await read('recovery').catch(() => null);
     return view(options.title || 'Focus', [line(current?.title || options.emptyText || 'Open focus time'), line(current?.start || 'No more events'), ...(recovery ? [line(`Recovery ${number(recovery.score)} · ${recovery.status || ''}`)] : [])]);
   },
-  spotify: input => media('Spotify',input),
+  spotify: input => input.options.remote && input.options.view === 'remote' ? spotifyTile(input) : media('Spotify',input),
   sonos: input => media('Sonos',input),
 };

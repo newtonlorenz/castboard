@@ -43,6 +43,12 @@ available. Existing plugin buttons, links and inputs retain their own behavior.
 In JSON this is `interaction.showButton: false`; the default is a visible button.
 Native scenes mark this case with `eventTarget: "panel"`.
 
+### Spotify touch example
+
+Run `npm run demo:spotify` for a 320 × 240 dashboard with a small Spotify tile.
+Tap it to open the player and browse sample playlists. The [remote guide](SPOTIFY-REMOTE.md)
+covers the two drawing modes, device permissions and selecting one Spotify Connect speaker.
+
 ### Compact overview example
 
 [`examples/embedded/compact.config.json`](../examples/embedded/compact.config.json)

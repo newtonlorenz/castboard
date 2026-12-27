@@ -1,3 +1,5 @@
+import {staleLabel} from './reading-time.js';
+
 export function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
 }
@@ -25,7 +27,9 @@ export async function requestJson(input, init = {}, timeoutMs = 12000) {
 export async function getPluginData(id, parameters = {}, signal) {
   const query = new URLSearchParams(parameters);
   const { response, payload } = await requestJson(`/api/plugins/${encodeURIComponent(id)}/data${query.size ? `?${query}` : ''}`, { cache: 'no-store', signal }, 30000);
-  if (!response.ok || !payload.ok) throw new Error(payload.error?.message || `Unable to load ${id}`);
+  if (!response.ok || !payload.ok) {
+    throw Object.assign(new Error(payload.error?.message || `Unable to load ${id}`), {code:payload.error?.code});
+  }
   return payload.data;
 }
 
@@ -82,6 +86,10 @@ export function createWidgetContext({ app, screen, plugin, panel, element, annou
           element.dataset.freshness = 'live';
           element.classList.remove('widget-unavailable', 'widget-stale');
           element.removeAttribute('data-provider-error');
+          if (data?.stale === true) {
+            element.dataset.freshness = 'stale';
+            element.classList.add('widget-stale');
+          }
           return data;
         } catch (error) {
           if (controller.signal.aborted) throw error;
@@ -94,6 +102,7 @@ export function createWidgetContext({ app, screen, plugin, panel, element, annou
             element.classList.add('widget-stale');
             return lastGood.get(key);
           }
+          element.classList.remove('widget-stale');
           throw error;
         }
       },
@@ -108,11 +117,17 @@ export function createWidgetContext({ app, screen, plugin, panel, element, annou
     getPlugin: target => app.plugins.find(item => item.id === (bindings[target] || target)),
     source, data: api.data, action: api.action, resource: api.resource,
     asset: asset => `/plugins/${encodeURIComponent(plugin.id)}/assets/${asset.split('/').map(encodeURIComponent).join('/')}?v=${encodeURIComponent(plugin.version || '1')}`,
-    onDispose: cleanup => { if (typeof cleanup === 'function') cleanups.push(cleanup); },
+    onDispose: cleanup => {
+      if (typeof cleanup !== 'function') return;
+      // An async mount can finish after its panel has already been removed.
+      if (controller.signal.aborted) { try { cleanup(); } catch {} }
+      else cleanups.push(cleanup);
+    },
     listen(target, event, callback, options = {}) {
       target.addEventListener(event, callback, { ...options, signal: controller.signal });
     },
     schedule(load, milliseconds) {
+      if (controller.signal.aborted) return;
       const timer = schedule(() => controller.signal.aborted ? undefined : load(), milliseconds);
       cleanups.push(() => clearInterval(timer));
       return timer;
@@ -157,8 +172,8 @@ export function displayRotation({ element, context, enabled, seconds, advance, r
 }
 
 // Data panels share page behavior while owning their content and typography.
-export function mountPagedRecords({element,config,context,field,name,rowHeight,renderItem,select=items=>items}) {
-  let items=[],index=0,count=1,error='',demo=false,size='';
+export function mountPagedRecords({element,config,context,field,name,rowHeight,renderItem,renderError,select=items=>items}) {
+  let items=[],index=0,count=1,error=null,demo=false,size='',freshness='';
   element.classList.add('record-display');
   const render=()=>{
     const active=element.querySelector('button:focus')?.dataset.step;
@@ -166,11 +181,34 @@ export function mountPagedRecords({element,config,context,field,name,rowHeight,r
     const padding=parseFloat(getComputedStyle(element).paddingTop)+parseFloat(getComputedStyle(element).paddingBottom);
     const capacity=config.pageSize || Math.max(1,Math.floor((element.clientHeight-padding-82)/rowHeight));
     count=Math.max(1,Math.ceil(visible.length/capacity));index=Math.min(index,count-1);
-    element.innerHTML=`${title(config.title || name,error?'Source unavailable':demo?'Sample data':'')}<div class="record-content">${visible.length?visible.slice(index*capacity,(index+1)*capacity).map(renderItem).join(''):`<p>${escapeHtml(error || 'No items to display')}</p>`}</div>${config.showControls!==false && count>1?`<nav class="display-pages" aria-label="${escapeHtml(name)} pages" data-castboard-ui="local"><button type="button" data-step="-1" ${index===0?'disabled':''}>Previous</button><span>${index+1} / ${count}</span><button type="button" data-step="1" ${index===count-1?'disabled':''}>Next</button></nav>`:''}`;
+    const status = error ? 'Source unavailable' : freshness || (demo ? 'Sample data' : '');
+    const content = visible.length ? visible.slice(index*capacity,(index+1)*capacity).map(renderItem).join('')
+      : error && renderError ? renderError(error.code)
+      : error ? '<p>Content unavailable. Check the source in Plugins. Retrying automatically.</p>'
+      : '<p>No items to display</p>';
+    const controls = config.showControls !== false && count > 1
+      ? `<nav class="display-pages" aria-label="${escapeHtml(name)} pages" data-castboard-ui="local"><button type="button" data-step="-1" ${index===0?'disabled':''}>Previous</button><span>${index+1} / ${count}</span><button type="button" data-step="1" ${index===count-1?'disabled':''}>Next</button></nav>` : '';
+    element.innerHTML = title(config.title || name, status) + `<div class="record-content">${content}</div>` + controls;
     if(active)element.querySelector(`[data-step="${active}"]`)?.focus({preventScroll:true});
   };
   context.listen(element,'click',event=>{const button=event.target.closest('[data-step]');if(!button || button.disabled)return;index+=Number(button.dataset.step);render();});
   displayRotation({element,context,enabled:()=>config.autoRotate!==false,seconds:()=>config.rotationSeconds || 20,ready:()=>count>1,advance:()=>{index=(index+1)%count;render();}});
   const observer=new ResizeObserver(()=>{const next=`${element.clientWidth}:${element.clientHeight}`;if(size!==next){size=next;render();}});observer.observe(element);context.onDispose(()=>observer.disconnect());
-  context.schedule(async()=>{try{const data=await context.data();if(!Array.isArray(data[field]))throw new Error('Invalid record source');items=data[field];demo=data.demo===true;error='';}catch{items=[];error='Content unavailable. Check the source in Plugins; retrying automatically.';}render();},(config.refreshSeconds || 60)*1000);
+  context.schedule(async () => {
+    try {
+      const data = await context.data();
+      if (!Array.isArray(data[field])) throw new Error('Invalid record source');
+      items = data[field];
+      freshness = data.stale || element.dataset.freshness === 'stale' ? staleLabel(data) : '';
+      demo = data.demo === true;
+      error = null;
+    } catch (cause) {
+      items = [];
+      freshness = '';
+      element.classList.remove('widget-stale');
+      element.dataset.freshness = 'unavailable';
+      error = {code:cause?.code};
+    }
+    render();
+  }, (config.refreshSeconds || 60) * 1000);
 }

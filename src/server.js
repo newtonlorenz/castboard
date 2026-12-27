@@ -1,12 +1,17 @@
 #!/usr/bin/env node
+import {openCatalog} from './core/catalog.js';
+import {mapMetrics, validateMetricsRecipe, MappingError} from './core/recipes.js';
+import {isDeepStrictEqual} from 'node:util';
+import {browserSessions} from './core/browser-sessions.js';
+import {snapshots,pruneSnapshots} from './core/snapshots.js';
 import { requestNativeImage } from './core/embedded-images.js';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isIP } from 'node:net';
 import { fileURLToPath } from 'node:url';
-import { environmentWithDotEnv, expandEnvironment, loadConfig, publicAppConfig, validateConfig } from './core/config.js';
-import { discoverPlugins, pluginMap, validatePanels } from './core/plugin-registry.js';
+import { environmentWithDotEnv, loadConfig, publicAppConfig, resolveRuntimeConfig } from './core/config.js';
+import { discoverPlugins, disposePlugins, pluginMap, validatePanels } from './core/plugin-registry.js';
 import { discoverScreenTypes } from './core/screen-type-registry.js';
 import { jsonResponse } from './core/providers.js';
 import { authorizeAdmin, configRevision, extractDesign, isAllowedApplicationHost, mergeDesign, writableConfigPath, writeConfigAtomic } from './core/admin-config.js';
@@ -51,7 +56,12 @@ function securityHeaders(res, displayContent = null) {
 }
 
 async function sendFile(res, filePath, cache = false) {
-  const data = await fs.readFile(filePath);
+  let data;
+  try { data = await fs.readFile(filePath); }
+  catch (error) {
+    if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return jsonResponse(res, 404, { error: { code: 'ASSET_NOT_FOUND', message: 'Requested file is unavailable' } });
+    throw error;
+  }
   res.writeHead(200, {
     'Content-Type': CONTENT_TYPES[path.extname(filePath)] || 'application/octet-stream',
     'Content-Length': data.length,
@@ -66,24 +76,40 @@ async function readBytes(req, limit) {
   return Buffer.concat(chunks,size);
 }
 
-async function readBody(req) {
-  let raw = '';
+async function readBody(req, limit = 512 * 1024) {
+  const chunks = [];
   let bytes = 0;
   for await (const chunk of req) {
     bytes += chunk.length;
-    if (bytes > 512 * 1024) throw Object.assign(new Error('Request body exceeds 512 KiB'), { statusCode: 413, code: 'BODY_TOO_LARGE' });
-    raw += chunk;
+    if (bytes > limit) throw Object.assign(new Error(limit === 512 * 1024 ? 'Request body exceeds 512 KiB' : 'Request body exceeds ' + limit + ' bytes'), { statusCode: 413, code: 'BODY_TOO_LARGE' });
+    chunks.push(chunk);
   }
-  if (!raw) return {};
+  if (!bytes) return {};
+  let body;
   try {
-    return JSON.parse(raw);
+    body = JSON.parse(Buffer.concat(chunks, bytes).toString('utf8'));
   } catch {
     throw Object.assign(new Error('Request body must be valid JSON'), { statusCode: 400, code: 'INVALID_JSON' });
   }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw Object.assign(new Error('Request body must be a JSON object'), { statusCode: 400, code: 'INVALID_JSON' });
+  }
+  return body;
+}
+
+function sourceFailure(error) {
+  if (error instanceof MappingError) return error.message;
+  if (error?.code === 'SOURCE_FILE_UNAVAILABLE') return 'Source file unavailable. Check the path and read permissions.';
+  if (error?.code === 'INVALID_SOURCE_JSON') return 'Invalid JSON file. Check commas, quotes and brackets.';
+  const message = error?.message;
+  if (/timeout|timed out/i.test(message)) return 'timeout';
+  if (/401|403/.test(message)) return 'authorization';
+  if (/429/.test(message)) return 'quota';
+  return 'provider or schema';
 }
 
 function acceptsJson(req) {
-  return String(req.headers['content-type'] || '').toLowerCase().startsWith('application/json');
+  return String(req.headers['content-type'] || '').split(';', 1)[0].trim().toLowerCase() === 'application/json';
 }
 
 export async function createApp(options = {}) {
@@ -93,6 +119,22 @@ export async function createApp(options = {}) {
   const context = { root: ROOT, configDir: loaded.configDir, logger: options.logger || console };
   let runtimeConfig = loaded.config;
   let rawConfig = loaded.rawConfig || JSON.parse(JSON.stringify(loaded.config));
+  // Validate edits without reading providers. Existing broken mappings stay
+  // repairable in Plugins and cannot prevent startup or unrelated saves.
+  function resolvePluginEdits(nextRaw) {
+    const next = resolveRuntimeConfig(nextRaw, runtimeEnv);
+    for (const [id, settings] of Object.entries(next.plugins)) {
+      if ((settings.type || id) !== 'metrics' || settings.recipe === undefined) continue;
+      const previous = rawConfig.plugins[id];
+      const proposed = nextRaw.plugins[id];
+      const activating = settings.enabled !== false && ['file-json', 'http-json'].includes(settings.provider)
+        && (previous?.enabled === false || previous?.provider !== proposed.provider);
+      if (!activating && previous?.type === proposed.type && isDeepStrictEqual(previous?.recipe, proposed.recipe)) continue;
+      // Use the literal draft so that placeholders cannot become display text.
+      validateMetricsRecipe(proposed.recipe);
+    }
+    return next;
+  }
   let configPath = loaded.configPath;
   let displayAdapters = await discoverDisplayAdapters({builtin:DISPLAY_ADAPTERS_DIR,config:runtimeConfig,configDir:context.configDir});
   validateAdapterDevices(runtimeConfig,displayAdapters);
@@ -102,6 +144,12 @@ export async function createApp(options = {}) {
   let screenTypesById = new Map(screenTypes.map(type => [type.id, type]));
   let byId = new Map();
   const reads = new Map();
+  const sessions = browserSessions();
+  const paired = runtimeEnv.CASTBOARD_PRIVATE_DISPLAYS === '1';
+  const prune = () => pruneSnapshots(context.configDir);
+  await prune();
+  const sweep = setInterval(prune,3600000);
+  sweep.unref();
   const screenRequests = Object.create(null);
   const clients = new Map();
   const deviceDiagnostics = new Map();
@@ -121,11 +169,37 @@ export async function createApp(options = {}) {
     if (entry.pending) return entry.pending;
     const cacheMs = runtimeConfig.plugins[id]?.cacheMs || 0;
     if (cacheMs && entry.expiresAt > Date.now()) return entry.value;
-    entry.pending = Promise.resolve().then(() => plugin.getData(request)).then(value => {
+    const settings = runtimeConfig.plugins[id];
+    const snapshot = request.url?.search ? null : snapshots(context.configDir,id,settings);
+    entry.id = id;
+    entry.attempt = Date.now();
+    entry.pending = Promise.resolve().then(() => plugin.getData(request)).then(async value => {
       validateSchema(value, plugin.dataSchema, `Plugin ${id} data`);
+      if (value?.stale === true && ['metrics','status-board'].includes(plugin.type)) {
+        entry.failure='stale observation';
+        return value;
+      }
+      entry.success = Date.now();
+      entry.failure = null;
       entry.value = value;
-      entry.expiresAt = Date.now() + cacheMs;
+      if (snapshot) await snapshot.save(value,entry.success).catch(()=>{entry.failure='cache write';});
+      // A paired screen can retry as soon as the account or speaker returns.
+      // Spotify's own rate-limit backoff still applies inside the provider.
+      entry.expiresAt = settings.provider === 'spotify-connect' && value?.status !== 'ready'
+        ? 0 : Date.now() + cacheMs;
+      if (settings.maxAgeMs && value?.observedAt) entry.expiresAt=Math.min(entry.expiresAt,Date.parse(value.observedAt)+settings.maxAgeMs);
       return value;
+    }).catch(async error => {
+      entry.failure = sourceFailure(error);
+      const ttl = settings?.staleMs;
+      if (!entry.success && snapshot) {
+        const saved=await snapshot.read().catch(()=>null);
+        if (saved) { entry.success=saved.success; entry.value=saved.value; }
+      }
+      if (['metrics','status-board'].includes(plugin.type) && Number.isSafeInteger(ttl) && ttl > 0 && ttl <= 86400000 && entry.success && Date.now()-entry.success <= ttl) {
+        return {...entry.value, stale:true, lastSuccess:new Date(entry.success).toISOString()};
+      }
+      throw error;
     }).finally(() => { entry.pending = null; });
     if (reads.size >= 256 && !reads.has(key)) reads.delete(reads.keys().next().value);
     reads.set(key, entry);
@@ -135,7 +209,7 @@ export async function createApp(options = {}) {
   let plugins = await discoverPlugins({ pluginsDir: PLUGINS_DIR, config: loaded.config, context });
   byId = pluginMap(plugins);
   let disposed = false;
-  const dispose = async () => { if (disposed) return; disposed = true; reads.clear(); nativeScenes.dispose(); await Promise.allSettled(plugins.map(plugin => plugin.dispose?.())); };
+  const dispose = async () => { if (disposed) return; disposed = true; clearInterval(sweep); reads.clear(); nativeScenes.dispose(); await disposePlugins(plugins); };
 
   let publicConfig = publicAppConfig(runtimeConfig, plugins, screenTypes);
 
@@ -151,7 +225,7 @@ export async function createApp(options = {}) {
     for (const key of reads.keys()) if (key.startsWith(`${id}:`)) reads.delete(key);
     return result;
   }
-  const nativeScenes = createNativeScenes({getConfig:()=>runtimeConfig,getPlugin:id=>byId.get(id),getScreenType:id=>screenTypesById.get(id),read:id=>context.read(id),action:runAction});
+  const nativeScenes = createNativeScenes({getConfig:()=>runtimeConfig,getPlugin:id=>byId.get(id),getScreenType:id=>screenTypesById.get(id),read:context.read,action:runAction});
 
   function adminPayload() {
     return {
@@ -189,6 +263,64 @@ export async function createApp(options = {}) {
       if (!isAllowedApplicationHost(req.headers.host, allowedHosts)) {
         return jsonResponse(res, 421, { error: { code: 'HOST_NOT_ALLOWED', message: 'Request host is not allowed' } });
       }
+      // Explicit runtime capability. A saved dashboard cannot enable the sample writer.
+      if (options.makerSample && ['/admin/maker','/admin/maker.js','/admin/maker.css','/api/admin/maker'].includes(url.pathname)) {
+        if (!authorizeAdmin(req,runtimeConfig)) return jsonResponse(res,403,{ok:false});
+        if (url.pathname !== '/api/admin/maker') {
+          if (req.method !== 'GET') return jsonResponse(res,405,{ok:false});
+          const asset = url.pathname === '/admin/maker' ? 'maker.html' : path.basename(url.pathname);
+          return await sendFile(res,path.join(PUBLIC_DIR,asset));
+        }
+        if (!isDeepStrictEqual(runtimeConfig.plugins.readings, loaded.config.plugins.readings)) {
+          return jsonResponse(res,409,{ok:false});
+        }
+        if (req.method === 'POST') {
+          if (req.headers.origin !== url.origin) return jsonResponse(res,403,{ok:false});
+          if (!acceptsJson(req)) return jsonResponse(res,415,{ok:false});
+          await options.makerSample.send(await readBody(req,256));
+        } else if (req.method !== 'GET') return jsonResponse(res,405,{ok:false});
+        return jsonResponse(res,200,options.makerSample.read());
+      }
+      if (runtimeConfig.admin?.enabled !== false && req.method === 'GET') {
+        if (url.pathname === '/admin/recipes.js') return await sendFile(res, path.join(ROOT, 'src/core/recipes.js'));
+        if (url.pathname === '/admin/recipe-preview.js') return await sendFile(res, path.join(PUBLIC_DIR, 'recipe-preview.js'));
+      }
+      if (runtimeConfig.admin?.enabled!==false && req.method==='GET' && ['/admin/catalog','/admin/catalog.js'].includes(url.pathname)) {
+        return await sendFile(res,path.join(PUBLIC_DIR,url.pathname.endsWith('.js')?'catalog.js':'catalog.html'));
+      }
+      if (req.method==='GET' && url.pathname==='/api/admin/recipes') {
+        if (!authorizeAdmin(req,runtimeConfig)) return jsonResponse(res,403,{ok:false});
+        const key=await fs.readFile(path.join(ROOT,'catalog','publisher.pub'));
+        const signed=JSON.parse(await fs.readFile(path.join(ROOT,'catalog','signed.json'),'utf8'));
+        const entries=openCatalog(signed,key).map(entry=>({...entry,...mapMetrics(entry.recipe,entry.fixture)}));
+        return jsonResponse(res,200,{entries,installed:Object.keys(rawConfig.plugins),revision:configRevision(rawConfig)});
+      }
+      const viewer = paired && sessions.get(req,runtimeConfig);
+      if (paired && req.method==='GET' && ['/admin/pair','/admin/pair.js'].includes(url.pathname)) {
+        return await sendFile(res,path.join(PUBLIC_DIR,url.pathname.endsWith('.js')?'pair.js':'pair.html'));
+      }
+      if (paired && url.pathname==='/api/view-session' && req.method==='POST') {
+        if (!acceptsJson(req) || req.headers['sec-fetch-site']==='cross-site') return jsonResponse(res,403,{ok:false});
+        const body=await readBody(req);
+        if (body.logout) { sessions.end(req,res); return jsonResponse(res,200,{ok:true}); }
+        const screenPath=sessions.create(req,res,runtimeConfig,body.display,body.key);
+        return jsonResponse(res,200,{ok:true,path:screenPath});
+      }
+      if (paired && (['/api/runtime-config','/api/config','/api/client-status'].includes(url.pathname) || url.pathname.startsWith('/api/plugins/'))) {
+        if (!viewer) return jsonResponse(res,401,{error:{message:'Pair this browser at /admin/pair'}});
+        if (req.method==='GET' && ['/api/config','/api/runtime-config'].includes(url.pathname)) {
+          const scoped = devicePublicConfig(runtimeConfig,publicConfig,viewer);
+          for (const plugin of scoped.plugins) {
+            const grants = runtimeConfig.plugins[plugin.id]?.browserGrants;
+            if (plugin.config.controllable && grants && !grants.includes('action')) plugin.config.controllable = false;
+          }
+          return jsonResponse(res,200,scoped);
+        }
+      }
+      if (req.method==='GET' && url.pathname==='/api/admin/inspector' && authorizeAdmin(req,runtimeConfig)) return jsonResponse(res,200,publicConfig);
+      if (req.method==='GET' && runtimeConfig.admin?.enabled!==false && ['/admin/inspector','/inspector.js'].includes(url.pathname)) {
+        return await sendFile(res,path.join(PUBLIC_DIR,url.pathname.endsWith('.js')?'inspector.js':'inspector.html'));
+      }
       if(url.pathname==='/api/admin/display-adapters/example' && req.method==='GET') {
         if(!authorizeAdmin(req,runtimeConfig))return jsonResponse(res,403,{error:{message:'Display plugins require admin access'}});
         const dir=path.join(DISPLAY_ADAPTERS_DIR,'.examples/monochrome'),files=new Map();
@@ -224,7 +356,10 @@ export async function createApp(options = {}) {
       }
       if (url.pathname === '/api/admin/devices') {
         if (!authorizeAdmin(req,runtimeConfig)) return jsonResponse(res,403,{error:{message:'Display management requires admin access'}});
-        const payload = () => ({ok:true,revision:configRevision(rawConfig),rendererConfigured:Boolean(runtimeConfig.embedded?.rendererUrl),devices:deviceReport(runtimeConfig,plugins,screenTypes,deviceDiagnostics),adapters:adapterCatalog(displayAdapters,runtimeConfig),screens:Object.entries(runtimeConfig.screens).map(([id,screen])=>({id,title:screen.title||id})),publicUrl:runtimeConfig.embedded?.publicUrl || runtimeConfig.server.publicUrl || ''});
+        const payload = () => ({ok:true,revision:configRevision(rawConfig),rendererConfigured:Boolean(runtimeConfig.embedded?.rendererUrl),devices:deviceReport(runtimeConfig,plugins,screenTypes,deviceDiagnostics),adapters:adapterCatalog(displayAdapters,runtimeConfig),screens:Object.entries(runtimeConfig.screens).map(([id,screen])=>({
+          id,title:screen.title||id,
+          nativeIssues:deviceReport({...runtimeConfig,devices:{preview:{screenId:id}}},plugins,screenTypes)[0].nativeIssues
+        })),publicUrl:runtimeConfig.embedded?.publicUrl || runtimeConfig.server.publicUrl || ''});
         if (req.method === 'GET') return jsonResponse(res,200,payload());
         if (req.method !== 'POST') return jsonResponse(res,405,{error:{message:'Use GET or POST'}});
         if (!acceptsJson(req)) return jsonResponse(res,415,{error:{message:'Display changes require JSON'}});
@@ -236,7 +371,7 @@ export async function createApp(options = {}) {
           const adapterChanged=body.action==='create' || body.device?.adapter && body.device.adapter!==(rawConfig.devices?.[body.id]?.adapter || 'standard');
           const defaults=adapterChanged?{...requestedAdapter.defaults,options:requestedAdapter.defaultOptions || {}}:{};
           const changed=changeDeviceConfig(rawConfig,body,defaults);
-          const nextConfig=validateConfig(expandEnvironment(changed.config,runtimeEnv));
+          const nextConfig=resolveRuntimeConfig(changed.config, runtimeEnv);
           validateAdapterDevices(nextConfig,displayAdapters);
           const nextPath=writableConfigPath(configPath,path.dirname(configPath));
           await writeConfigAtomic(nextPath,changed.config);
@@ -245,7 +380,7 @@ export async function createApp(options = {}) {
           return jsonResponse(res,200,{...payload(),...(changed.token?{connectionKey:changed.token}:{}),applied:true});
         } finally { pluginSaveInProgress=false; }
       }
-      const deviceMatch=url.pathname.match(/^\/api\/devices\/([a-z][a-z0-9-]{0,63})\/(config|bootstrap|scene|events|frame|touch|images\/[0-9]{1,2}|plugins\/([a-z][a-z0-9-]*)\/(data|action|stream))$/);
+      const deviceMatch=url.pathname.match(/^\/api\/devices\/([a-z][a-z0-9-]{0,63})\/(config|bootstrap|scene|events|frame|touch|ack|images\/[0-9]{1,2}|plugins\/([a-z][a-z0-9-]*)\/(data|action|stream))$/);
       if (deviceMatch) {
         const [,id,operation,pluginId]=deviceMatch;
         const device=authenticateDevice(runtimeConfig,id,req.headers.authorization);
@@ -261,15 +396,35 @@ export async function createApp(options = {}) {
           }
           catch{throw Object.assign(new Error('The display plugin could not read this input event'),{statusCode:422});}
         };
+        const delivered = revision => {
+          const status=deviceDiagnostics.get(id);
+          if (status) {status.revision=revision;status.renderedAt=new Date().toISOString();}
+        };
         const sendScene=async scene=>{
           const encoded=await encodeAdapterResult(adapter,'encodeScene',scene,adapterContext,{data:Buffer.from(JSON.stringify(scene)),contentType:'application/json; charset=utf-8'});
+          delivered(scene.sceneId);
           res.writeHead(200,{'Content-Type':encoded.contentType,'Content-Length':encoded.data.length,'Cache-Control':'no-store','X-Scene-Id':scene.sceneId});res.end(encoded.data);
         };
         const rate=deviceRequests.get(id) || {at:Date.now(),count:0};
         if (Date.now()-rate.at>60000) {rate.at=Date.now();rate.count=0;}
         deviceRequests.set(id,rate);
         if (++rate.count>600) return jsonResponse(res,429,{error:{message:'Display request limit exceeded. Retry in a minute.'}});
-        deviceDiagnostics.set(id,{lastSeenAt:new Date().toISOString(),remoteAddress:clientAddress(req),operation:operation.startsWith('plugins/')?'data':operation});
+        deviceDiagnostics.set(id,{...deviceDiagnostics.get(id),lastSeenAt:new Date().toISOString(),remoteAddress:clientAddress(req),operation:operation.startsWith('plugins/')?'data':operation});
+        const applied=req.headers['x-castboard-applied'];
+        const current=deviceDiagnostics.get(id);
+        if (applied && applied===current.revision) {
+          current.acknowledgedAt=new Date().toISOString();
+          current.acknowledgedRevision=applied;
+        }
+        if (req.method==='POST' && operation==='ack') {
+          if (!acceptsJson(req)) return jsonResponse(res,415,{ok:false});
+          const {revision}=await readBody(req);
+          const status=deviceDiagnostics.get(id);
+          if (!revision || revision!==status.revision) return jsonResponse(res,409,{ok:false});
+          status.acknowledgedAt=new Date().toISOString();
+          status.acknowledgedRevision=revision;
+          return jsonResponse(res,200,{ok:true});
+        }
         if (req.method==='GET' && operation==='config') {
           let configuration={};
           if(adapter.hooks.configure){try{configuration=await adapter.hooks.configure(adapterContext);}catch{throw Object.assign(new Error('The display plugin could not prepare its settings'),{statusCode:502});}}
@@ -312,6 +467,7 @@ export async function createApp(options = {}) {
           res.setHeader('X-Frame-Format',device.format);
           if (!event && req.headers['if-none-match']===`"${etag}"`) {res.writeHead(304);res.end();return;}
           const encoded=await encodeAdapterResult(adapter,'encodeFrame',{data:buffer,format:frame.headers.get('x-frame-format'),width:device.width,height:device.height,frameId},adapterContext,{data:buffer,contentType:device.format==='jpeg'?'image/jpeg':'application/octet-stream'});
+          delivered(frameId);
           res.writeHead(200,{'Content-Type':encoded.contentType,'Content-Length':encoded.data.length});res.end(encoded.data);return;
         }
         if (operation.startsWith('plugins/')) {
@@ -323,19 +479,21 @@ export async function createApp(options = {}) {
       const deviceView=url.pathname.match(/^\/device-view\/([a-z][a-z0-9-]{0,63})$/);
       if (deviceView && req.method==='GET') {
         authenticateDevice(runtimeConfig,deviceView[1],req.headers.authorization);
-        return sendFile(res,path.join(PUBLIC_DIR,'index.html'));
+        return await sendFile(res,path.join(PUBLIC_DIR,'index.html'));
       }
       if (req.method === 'GET' && url.pathname === '/api/health') {
         return jsonResponse(res, 200, { ok: true, plugins: plugins.map(plugin => plugin.id), timestamp: new Date().toISOString() });
       }
       if (req.method === 'GET' && url.pathname === '/api/admin/health') {
         if (!authorizeAdmin(req, runtimeConfig)) return jsonResponse(res, 403, {error:{code:'ADMIN_FORBIDDEN',message:'Diagnostics require admin access'}});
-        return jsonResponse(res,200,{ok:true,screenRequests,clients:[...clients.values()]});
+        return jsonResponse(res,200,{ok:true,screenRequests,clients:[...clients.values()],
+          sources:[...reads.values()].map(({id,attempt,success,failure,pending})=>({id,attempt,success,failure,pending:Boolean(pending)}))});
       }
       if (url.pathname === '/api/client-status' && req.method === 'POST') {
         if (!acceptsJson(req)) return jsonResponse(res,415,{error:{code:'CONTENT_TYPE',message:'Status requires JSON'}});
         const body=await readBody(req);
-        if(!Object.hasOwn(runtimeConfig.screens,body.screenId) || !Array.isArray(body.panels) || body.panels.length>100) return jsonResponse(res,422,{error:{code:'INVALID_STATUS',message:'Invalid screen status'}});
+        if(!Object.hasOwn(runtimeConfig.screens,body.screenId) || !Array.isArray(body.panels) || body.panels.length>100 || body.panels.some(panel => !panel || typeof panel !== 'object' || typeof panel.id !== 'string')) return jsonResponse(res,422,{error:{code:'INVALID_STATUS',message:'Invalid screen status'}});
+        if (paired && !deviceScope(runtimeConfig,viewer).screens.has(body.screenId)) return jsonResponse(res,403,{ok:false});
         const remoteAddress=clientAddress(req);
         const key=`${remoteAddress}:${body.screenId}`;
         if(clients.size>=128&&!clients.has(key))clients.delete(clients.keys().next().value);
@@ -356,9 +514,7 @@ export async function createApp(options = {}) {
         try {
           if (body.dryRun !== undefined && typeof body.dryRun !== 'boolean') throw new Error('dryRun must be a boolean');
           nextRaw = patchConfiguration(rawConfig, body.operations);
-          nextConfig = expandEnvironment(nextRaw, runtimeEnv);
-          if (runtimeEnv.CASTBOARD_ADMIN_TOKEN) nextConfig.admin = { ...(nextConfig.admin || {}), enabled: true, allowLan: true, token: runtimeEnv.CASTBOARD_ADMIN_TOKEN };
-          validateConfig(nextConfig);
+          nextConfig = resolvePluginEdits(nextRaw);
           const nextAdapters = await discoverDisplayAdapters({ builtin: DISPLAY_ADAPTERS_DIR, config: nextConfig, configDir: context.configDir });
           validateAdapterDevices(nextConfig, nextAdapters);
           const nextTypes = await discoverScreenTypes({ screenTypesDir: SCREEN_TYPES_DIR, config: nextConfig, configDir: context.configDir });
@@ -378,12 +534,12 @@ export async function createApp(options = {}) {
           displayAdapters = nextAdapters;
           nativeScenes.dispose(); deviceDiagnostics.clear();
           publicConfig = nextPublic; applied = true;
-          await Promise.allSettled(previous.filter(plugin => !plugins.includes(plugin)).map(plugin => plugin.dispose?.()));
+          await disposePlugins(previous.filter(plugin => !plugins.includes(plugin)));
           return jsonResponse(res, 200, { ...result, applied: true, revision: configRevision(rawConfig) });
         } catch (error) {
           return jsonResponse(res, 422, { error: { code: 'INVALID_CONFIGURATION', message: safeConfigurationError(error, [rawConfig, runtimeConfig, nextRaw, nextConfig], packages) } });
         } finally {
-          if (staged && !applied) await Promise.allSettled(staged.filter(plugin => !plugins.includes(plugin)).map(plugin => plugin.dispose?.()));
+          if (staged && !applied) await disposePlugins(staged.filter(plugin => !plugins.includes(plugin)));
           pluginSaveInProgress = false;
         }
       }
@@ -400,7 +556,7 @@ export async function createApp(options = {}) {
         let staged;
         try {
           const nextRaw=changePluginConfig(rawConfig,packages,body);
-          const nextConfig=validateConfig(expandEnvironment(nextRaw,runtimeEnv));
+          const nextConfig=resolvePluginEdits(nextRaw);
           for(const [id,settings] of Object.entries(nextConfig.plugins))validateSchema(settings,packages.find(pkg=>pkg.id===(settings.type||id))?.settingsSchema,`Plugin ${id} settings`);
           staged=await discoverPlugins({pluginsDir:PLUGINS_DIR,config:nextConfig,context,reuse:plugins});
           const nextPublic=publicAppConfig(nextConfig,staged,screenTypes);
@@ -408,10 +564,10 @@ export async function createApp(options = {}) {
           await writeConfigAtomic(nextPath,nextRaw);
           const previous=plugins;
           plugins=staged;byId=pluginMap(plugins);reads.clear();rawConfig=nextRaw;runtimeConfig=nextConfig;configPath=nextPath;context.configDir=path.dirname(nextPath);publicConfig=nextPublic;
-          await Promise.allSettled(previous.filter(plugin=>!plugins.includes(plugin)).map(plugin=>plugin.dispose?.()));
+          await disposePlugins(previous.filter(plugin=>!plugins.includes(plugin)));
           return jsonResponse(res,200,{...payload(),applied:true});
         }catch(error){
-          if(staged)await Promise.allSettled(staged.filter(plugin=>!plugins.includes(plugin)).map(plugin=>plugin.dispose?.()));
+          if(staged)await disposePlugins(staged.filter(plugin=>!plugins.includes(plugin)));
           return jsonResponse(res,422,{error:{code:'INVALID_PLUGIN_SETTINGS',message:error.message}});
         }finally{pluginSaveInProgress=false;}
       }
@@ -448,7 +604,7 @@ export async function createApp(options = {}) {
         pluginSaveInProgress = true;
         try {
           const nextRaw = changeDelivery(rawConfig, body);
-          const nextConfig = validateConfig(expandEnvironment(nextRaw, runtimeEnv));
+          const nextConfig = resolveRuntimeConfig(nextRaw, runtimeEnv);
           const nextPath = writableConfigPath(configPath, path.dirname(configPath));
           await writeConfigAtomic(nextPath, nextRaw);
           rawConfig = nextRaw; runtimeConfig = nextConfig; configPath = nextPath;
@@ -480,7 +636,7 @@ export async function createApp(options = {}) {
         pluginSaveInProgress=true;
         try {
           const nextRaw = mergeDesign(rawConfig, body.design);
-          const nextConfig = validateConfig(expandEnvironment(nextRaw, runtimeEnv));
+          const nextConfig = resolveRuntimeConfig(nextRaw, runtimeEnv);
           const nextScreenTypes = await discoverScreenTypes({ screenTypesDir: SCREEN_TYPES_DIR, config: nextConfig, configDir: context.configDir });
           // Design saves must not recreate integration clients or their state.
           validatePanels(nextConfig, plugins);
@@ -502,6 +658,24 @@ export async function createApp(options = {}) {
       const apiMatch = url.pathname.match(/^\/api\/plugins\/([a-z][a-z0-9-]*)\/(data|action|stream)$/);
       if (apiMatch) {
         const [, id, operation] = apiMatch;
+        if (!deviceMatch && paired && (!viewer || !deviceScope(runtimeConfig,viewer).plugins.has(id) ||
+            (operation==='action' && (!viewer.touch || !viewer.allowActions)))) {
+          return jsonResponse(res,403,{error:{message:'Not assigned to this display'}});
+        }
+        const grants = runtimeConfig.plugins[id]?.browserGrants;
+        // A Connect grant covers private playlists and playback. Do not
+        // inherit an open dashboard's public browser access for this source.
+        if (runtimeConfig.plugins[id]?.provider === 'spotify-connect') {
+          const display = deviceMatch ? runtimeConfig.devices[deviceMatch[1]] : viewer;
+          const privateList = url.searchParams.get('playlists') === '1';
+          const readOnly = !deviceMatch && grants && !grants.includes('action');
+          if (!display || (privateList && (readOnly || !display.touch || !display.allowActions))) {
+            return jsonResponse(res,403,{error:{message:'Pair a display with Spotify controls enabled'}});
+          }
+        }
+        if (!deviceMatch && grants && !grants.includes(operation)) {
+          return jsonResponse(res,403,{error:{message:'This operation is disabled on browser displays'}});
+        }
         const plugin = byId.get(id);
         if (!plugin) return jsonResponse(res, 404, { error: { code: 'PLUGIN_NOT_FOUND', message: `Plugin not found: ${id}` } });
         try {
@@ -518,8 +692,15 @@ export async function createApp(options = {}) {
         } catch (error) {
           if (error.statusCode) throw error;
           context.logger.error(`[${req.method}] ${url.pathname}:`, error.message);
-          if (!res.headersSent) return jsonResponse(res, 502, { error: { code: 'PROVIDER_ERROR', message: `${plugin.name} provider is unavailable` } });
-          return res.destroy(error);
+          if (res.headersSent) return res.destroy(error);
+          // Only the local maker demo explains file errors on screen. Never
+          // forward provider messages, paths or fragments of malformed input.
+          const explain = options.makerFileHints && id === 'readings' && operation === 'data' &&
+            runtimeConfig.plugins[id]?.provider === 'file-json' && authorizeAdmin(req, runtimeConfig) &&
+            ['SOURCE_FILE_UNAVAILABLE', 'INVALID_SOURCE_JSON'].includes(error.code);
+          return jsonResponse(res, 502, {error:{
+            code:explain ? error.code : 'PROVIDER_ERROR', message:`${plugin.name} provider is unavailable`
+          }});
         }
         return jsonResponse(res, 405, { error: { code: 'METHOD_NOT_ALLOWED', message: 'Operation is not supported by this plugin' } });
       }
@@ -530,57 +711,61 @@ export async function createApp(options = {}) {
         let file;
         try { file = extension && await publicAsset(extension, decodeURIComponent(assetMatch[3])); } catch {}
         if (!file) return jsonResponse(res, 404, { error: { code: 'ASSET_NOT_FOUND', message: 'Extension asset not found' } });
-        return sendFile(res, file, true);
+        return await sendFile(res, file, true);
       }
 
       const widgetMatch = url.pathname.match(/^\/plugins\/([a-z][a-z0-9-]*)\/widget\.js$/);
       if (req.method === 'GET' && widgetMatch) {
         const plugin = byId.get(widgetMatch[1]);
         if (!plugin || !plugin.hasWidget) return jsonResponse(res, 404, { error: { code: 'PLUGIN_NOT_FOUND', message: 'Plugin widget not found' } });
-        return sendFile(res, path.join(plugin.directory, 'widget.js'), true);
+        return await sendFile(res, path.join(plugin.directory, 'widget.js'), true);
       }
 
       const screenTypeMatch = url.pathname.match(/^\/screen-types\/([a-z][a-z0-9-]*)\/renderer\.js$/);
       if (req.method === 'GET' && screenTypeMatch) {
         const screenType = screenTypesById.get(screenTypeMatch[1]);
         if (!screenType) return jsonResponse(res, 404, { error: { code: 'SCREEN_TYPE_NOT_FOUND', message: 'Screen type not found' } });
-        return sendFile(res, path.join(screenType.directory, 'renderer.js'), true);
+        return await sendFile(res, path.join(screenType.directory, 'renderer.js'), true);
       }
 
-      if (req.method === 'GET' && url.pathname === '/appearance-model.js') return sendFile(res, path.join(PUBLIC_DIR, 'appearance-model.js'));
-      if (req.method === 'GET' && url.pathname === '/admin-preview' && runtimeConfig.admin?.enabled !== false) return sendFile(res, path.join(PUBLIC_DIR, 'index.html'));
-      if (req.method === 'GET' && url.pathname === '/draft-model.js' && runtimeConfig.admin?.enabled !== false) return sendFile(res, path.join(PUBLIC_DIR, 'draft-model.js'));
-      if (req.method === 'GET' && url.pathname === '/record-list-field.js' && runtimeConfig.admin?.enabled !== false) return sendFile(res, path.join(PUBLIC_DIR, 'record-list-field.js'));
-      if (req.method === 'GET' && url.pathname === '/screen-path.js' && runtimeConfig.admin?.enabled !== false) return sendFile(res, path.join(ROOT, 'src/core/screen-path.js'));
-      if (req.method === 'GET' && url.pathname === '/studio-model.js' && runtimeConfig.admin?.enabled !== false) return sendFile(res, path.join(PUBLIC_DIR, 'studio-model.js'));
-      if (req.method === 'GET' && url.pathname === '/display-guide.js' && runtimeConfig.admin?.enabled !== false) return sendFile(res, path.join(PUBLIC_DIR, 'display-guide.js'));
-      if (req.method === 'GET' && url.pathname === '/admin' && runtimeConfig.admin?.enabled !== false) return sendFile(res, path.join(PUBLIC_DIR, 'admin.html'));
-      if (req.method === 'GET' && /^\/admin\.(js|css)$/.test(url.pathname) && runtimeConfig.admin?.enabled !== false) return sendFile(res, path.join(PUBLIC_DIR, url.pathname.slice(1)), false);
-      if(req.method==='GET'&&url.pathname==='/admin/plugins'&&runtimeConfig.admin?.enabled!==false)return sendFile(res,path.join(PUBLIC_DIR,'plugins.html'));
-      if(req.method==='GET'&&url.pathname==='/admin/devices'&&runtimeConfig.admin?.enabled!==false)return sendFile(res,path.join(PUBLIC_DIR,'devices.html'));
-      if(req.method==='GET'&&/^\/devices\.(js|css)$/.test(url.pathname)&&runtimeConfig.admin?.enabled!==false)return sendFile(res,path.join(PUBLIC_DIR,url.pathname.slice(1)));
-      if(req.method==='GET'&&url.pathname==='/connection-model.js'&&runtimeConfig.admin?.enabled!==false)return sendFile(res,path.join(PUBLIC_DIR,'connection-model.js'));
-      if(req.method==='GET'&&/^\/plugin-admin\.(js|css)$/.test(url.pathname)&&runtimeConfig.admin?.enabled!==false)return sendFile(res,path.join(PUBLIC_DIR,url.pathname.slice(1)));
-      if (req.method === 'GET' && url.pathname === '/setup' && runtimeConfig.admin?.enabled !== false) return sendFile(res, path.join(PUBLIC_DIR, 'setup.html'));
-      if (req.method === 'GET' && /^\/setup\.(js|css)$/.test(url.pathname) && runtimeConfig.admin?.enabled !== false) return sendFile(res, path.join(PUBLIC_DIR, url.pathname.slice(1)), false);
+      if (req.method === 'GET' && url.pathname === '/appearance-model.js') return await sendFile(res, path.join(PUBLIC_DIR, 'appearance-model.js'));
+      if (req.method === 'GET' && url.pathname === '/admin-preview' && runtimeConfig.admin?.enabled !== false) return await sendFile(res, path.join(PUBLIC_DIR, 'index.html'));
+      if (req.method === 'GET' && url.pathname === '/draft-model.js' && runtimeConfig.admin?.enabled !== false) return await sendFile(res, path.join(PUBLIC_DIR, 'draft-model.js'));
+      if (req.method === 'GET' && url.pathname === '/record-list-field.js' && runtimeConfig.admin?.enabled !== false) return await sendFile(res, path.join(PUBLIC_DIR, 'record-list-field.js'));
+      if (req.method === 'GET' && url.pathname === '/screen-path.js' && runtimeConfig.admin?.enabled !== false) return await sendFile(res, path.join(ROOT, 'src/core/screen-path.js'));
+      if (req.method === 'GET' && url.pathname === '/studio-model.js' && runtimeConfig.admin?.enabled !== false) return await sendFile(res, path.join(PUBLIC_DIR, 'studio-model.js'));
+      if (req.method === 'GET' && url.pathname === '/display-guide.js' && runtimeConfig.admin?.enabled !== false) return await sendFile(res, path.join(PUBLIC_DIR, 'display-guide.js'));
+      if (req.method === 'GET' && url.pathname === '/admin' && runtimeConfig.admin?.enabled !== false) return await sendFile(res, path.join(PUBLIC_DIR, 'admin.html'));
+      if (req.method === 'GET' && /^\/admin\.(js|css)$/.test(url.pathname) && runtimeConfig.admin?.enabled !== false) return await sendFile(res, path.join(PUBLIC_DIR, url.pathname.slice(1)), false);
+      if(req.method==='GET'&&url.pathname==='/admin/plugins'&&runtimeConfig.admin?.enabled!==false)return await sendFile(res,path.join(PUBLIC_DIR,'plugins.html'));
+      if(req.method==='GET'&&url.pathname==='/admin/devices'&&runtimeConfig.admin?.enabled!==false)return await sendFile(res,path.join(PUBLIC_DIR,'devices.html'));
+      if(req.method==='GET'&&/^\/devices\.(js|css)$/.test(url.pathname)&&runtimeConfig.admin?.enabled!==false)return await sendFile(res,path.join(PUBLIC_DIR,url.pathname.slice(1)));
+      if(req.method==='GET'&&url.pathname==='/connection-model.js'&&runtimeConfig.admin?.enabled!==false)return await sendFile(res,path.join(PUBLIC_DIR,'connection-model.js'));
+      if(req.method==='GET'&&/^\/plugin-admin\.(js|css)$/.test(url.pathname)&&runtimeConfig.admin?.enabled!==false)return await sendFile(res,path.join(PUBLIC_DIR,url.pathname.slice(1)));
+      if (req.method === 'GET' && url.pathname === '/setup' && runtimeConfig.admin?.enabled !== false) return await sendFile(res, path.join(PUBLIC_DIR, 'setup.html'));
+      if (req.method === 'GET' && /^\/setup\.(js|css)$/.test(url.pathname) && runtimeConfig.admin?.enabled !== false) return await sendFile(res, path.join(PUBLIC_DIR, url.pathname.slice(1)), false);
       const screenPaths = new Set(Object.values(publicConfig.screens).map(screen => screen.path));
       if (req.method === 'GET' && (url.pathname === '/' || screenPaths.has(url.pathname))) {
         const screen = Object.entries(publicConfig.screens).find(([,screen])=>screen.path===url.pathname)?.[0] || publicConfig.defaultScreen;
+        if (paired && !viewer) return await sendFile(res,path.join(PUBLIC_DIR,'pair.html'));
+        if (paired && !deviceScope(runtimeConfig,viewer).screens.has(screen)) {
+          res.writeHead(302,{Location:runtimeConfig.screens[viewer.screenId].path});return res.end();
+        }
         const entry=screenRequests[screen] ||= {count:0}; entry.count += 1; entry.lastRequestAt=new Date().toISOString(); entry.remoteAddress=clientAddress(req);
-        return sendFile(res, path.join(PUBLIC_DIR, 'index.html'));
+        return await sendFile(res, path.join(PUBLIC_DIR, 'index.html'));
       }
-      if (req.method === 'GET' && /^\/(app|widget-kit|interaction-model|interaction-runtime)\.js$/.test(url.pathname)) return sendFile(res, path.join(PUBLIC_DIR, url.pathname.slice(1)), true);
-      if (req.method === 'GET' && url.pathname === '/schema-fields.js') return sendFile(res, path.join(PUBLIC_DIR, 'schema-fields.js'), true);
-      if (req.method === 'GET' && url.pathname === '/styles.css') return sendFile(res, path.join(PUBLIC_DIR, 'styles.css'), true);
-      if (req.method === 'GET' && url.pathname === '/assets/castboard-logo.png') return sendFile(res, path.join(PUBLIC_DIR, 'assets', 'castboard-logo.png'), true);
-      if (req.method === 'GET' && url.pathname === '/assets/castboard-logo.svg') return sendFile(res, path.join(PUBLIC_DIR, 'assets', 'castboard-logo.svg'), true);
+      if (req.method === 'GET' && /^\/(app|widget-kit|reading-time|text-widget|interaction-model|interaction-runtime)\.js$/.test(url.pathname)) return await sendFile(res, path.join(PUBLIC_DIR, url.pathname.slice(1)), true);
+      if (req.method === 'GET' && url.pathname === '/schema-fields.js') return await sendFile(res, path.join(PUBLIC_DIR, 'schema-fields.js'), true);
+      if (req.method === 'GET' && url.pathname === '/styles.css') return await sendFile(res, path.join(PUBLIC_DIR, 'styles.css'), true);
+      if (req.method === 'GET' && url.pathname === '/assets/castboard-logo.png') return await sendFile(res, path.join(PUBLIC_DIR, 'assets', 'castboard-logo.png'), true);
+      if (req.method === 'GET' && url.pathname === '/assets/castboard-logo.svg') return await sendFile(res, path.join(PUBLIC_DIR, 'assets', 'castboard-logo.svg'), true);
       // Trusted extension handlers cannot intercept core administration/code.
-      for (const plugin of plugins) if (plugin.handleRequest && await plugin.handleRequest(req, res, { url })) return;
+      if (!paired) for (const plugin of plugins) if (plugin.handleRequest && await plugin.handleRequest(req, res, { url })) return;
       return jsonResponse(res, 404, { error: { code: 'NOT_FOUND', message: 'Route not found' } });
     } catch (error) {
       context.logger.error(`[${req.method}] ${url?.pathname || req.url || '/'}:`, error.message);
       const status = error.statusCode || 502;
-      if (!res.headersSent) jsonResponse(res, status, { error: { code: error.code || 'PROVIDER_ERROR', message: error.message } });
+      if (!res.headersSent) jsonResponse(res, status, { error: { code: error.code || 'PROVIDER_ERROR', message: error.statusCode ? error.message : 'The request could not be completed' } });
       else res.destroy(error);
     }
   });

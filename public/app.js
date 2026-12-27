@@ -1,11 +1,17 @@
 import { createInteractionRuntime } from '/interaction-runtime.js';
-import { escapeHtml, requestJson, schedule, createWidgetContext } from '/widget-kit.js?v=0.14.0';
+import { escapeHtml, requestJson, schedule, createWidgetContext } from '/widget-kit.js?v=0.14.2';
 
 const dashboard = document.getElementById('dashboard');
 const cleanups = [];
-window.addEventListener('pagehide', () => { for (const cleanup of cleanups.splice(0)) cleanup(); });
+function disposeScreen() {
+  for (const cleanup of cleanups.splice(0).reverse()) { try { cleanup(); } catch {} }
+}
+window.addEventListener('pagehide', disposeScreen);
+// Cached pages have already disposed their widgets; remount on history restore.
+window.addEventListener('pageshow', event => { if (event.persisted) window.location.reload(); });
 
-import {FONT_STACKS, PANEL_SHADOWS, panelStyle, previewStructure} from '/appearance-model.js?v=0.14.0';
+
+import {FONT_STACKS, PANEL_SHADOWS, panelStyle, previewStructure, textDisplay} from '/appearance-model.js?v=20261125';
 let previewMounted;
 let previewRenderer;
 function applyScreenAppearance(appearance, branding, root = document.documentElement) {
@@ -95,6 +101,7 @@ function watchDesign(config, screen) {
   const timer = schedule(async () => {
     try {
       const { response, payload: latest } = await requestJson('/api/runtime-config', { cache: 'no-store' });
+      if (response.status===401) {window.location.replace('/admin/pair');return;}
       if (!response.ok) return;
       const nextScreen = latest.screens[screen.id];
       if (!nextScreen) {
@@ -131,7 +138,7 @@ function mountComposition(config, screen, container, register, scoped) {
   const releaseRenderer = await renderer.prepare({ container: container, screen });
   if (typeof releaseRenderer === 'function') release(releaseRenderer);
   if (disposed) return;
-  for (const plugin of config.plugins.filter(plugin => screen.panels.some(panel => panel.plugin === plugin.id))) {
+  for (const plugin of config.plugins.filter(plugin => screen.panels.some(panel => panel.plugin === plugin.id && textDisplay(panel.appearance, appearance).mode !== 'text'))) {
     for (const asset of plugin.styles || []) {
       const link = document.createElement('link'); link.rel = 'stylesheet';
       link.href = `/plugins/${encodeURIComponent(plugin.id)}/assets/${asset}?v=${encodeURIComponent(plugin.version)}`;
@@ -145,7 +152,9 @@ function mountComposition(config, screen, container, register, scoped) {
     const plugin = pluginConfigs.get(panel.plugin);
     if (!plugin) return;
     const element = document.createElement('section');
-    element.className = `widget widget-${plugin.type || plugin.id}`;
+    const mode = textDisplay(panel.appearance, appearance).mode;
+    element.dataset.displayMode = mode;
+    element.className = mode === 'text' ? 'widget' : `widget widget-${plugin.type || plugin.id}`;
     element.dataset.plugin = plugin.id;
     element.dataset.panel = panel.id;
     applyPanelAppearance(element, panel.appearance, appearance);
@@ -156,7 +165,9 @@ function mountComposition(config, screen, container, register, scoped) {
     const context = createWidgetContext({ app: config, screen, plugin, panel, element, announce(message) { container.setAttribute('data-status', message); } });
     release(() => context.dispose());
     try {
-      const module = await import(`/plugins/${encodeURIComponent(plugin.id)}/widget.js?v=${encodeURIComponent(plugin.version || '1')}`);
+      const module = mode === 'text'
+        ? await import('/text-widget.js')
+        : await import(`/plugins/${encodeURIComponent(plugin.id)}/widget.js?v=${encodeURIComponent(plugin.version || '1')}`);
       if (typeof module.mount !== 'function') throw new Error('Widget does not export mount()');
       if (disposed) return;
       const unmount = await module.mount({ element, config: { ...plugin.config, ...panel.options }, context, panel });
@@ -166,7 +177,9 @@ function mountComposition(config, screen, container, register, scoped) {
       if (panel.options?.fitContent === true) enablePanelAutoFit(element, releases);
       register(element, context, panel, screen);
     } catch (error) {
+      context.dispose();
       if (disposed) return;
+      element.dataset.freshness = 'unavailable';
       element.innerHTML = `<div class="empty-state"><strong>${escapeHtml(plugin.name)}</strong><span>${escapeHtml(error.message)}</span></div>`;
       element.classList.add('widget-unavailable');
     }
@@ -233,7 +246,7 @@ if (studioPreview) {
         } catch { /* A failed incremental update falls back to a complete mount. */ }
       }
       previewMounted=null;
-      for (const cleanup of cleanups.splice(0).reverse()) { try { cleanup(); } catch {} }
+      disposeScreen();
       dashboard.className = 'dashboard-grid';
       dashboard.removeAttribute('style');
       document.documentElement.removeAttribute('style');
@@ -251,6 +264,25 @@ if (studioPreview) {
   });
   // The interaction runtime allows draft navigation and blocks live controls.
   window.parent.postMessage({ type: 'castboard-preview-ready' }, window.location.origin);
-} else boot().catch(error => {
-  dashboard.innerHTML = `<div class="boot-state error"><strong>Castboard could not start</strong><span>${escapeHtml(error.message)}</span></div>`;
-});
+} else {
+  let starting = false;
+  let started = false;
+  let retryTimer;
+  let hidden = false;
+  const startScreen = async () => {
+    if (starting || started || hidden) return;
+    starting = true;
+    clearTimeout(retryTimer);
+    disposeScreen();
+    try { await boot(); started = true; }
+    catch (error) {
+      disposeScreen();
+      dashboard.innerHTML = `<div class="boot-state error" role="status"><strong>Castboard could not start</strong><span>${escapeHtml(error.message)}</span><span>Retrying in 10 seconds…</span><button type="button">Retry now</button></div>`;
+      dashboard.querySelector('button').addEventListener('click', startScreen);
+      if (!hidden) retryTimer = setTimeout(startScreen, 10000);
+    } finally { starting = false; }
+  };
+  window.addEventListener('online', startScreen);
+  window.addEventListener('pagehide', () => { hidden = true; clearTimeout(retryTimer); });
+  void startScreen();
+}

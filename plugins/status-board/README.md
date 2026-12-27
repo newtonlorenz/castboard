@@ -22,6 +22,7 @@ States are reported by your configured source or entered manually. This plugin d
 
 | Setting | Key | Accepted values | Default | Notes |
 | --- | --- | --- | --- | --- |
+| Reuse last successful read on failure (ms) | `staleMs` | integer; min 0; max 86400000 | 0 |  |
 | Name in admin | `displayName` | string; up to 100 characters | — |  |
 | Content source | `provider` | Sample data, Enter here, Web endpoint (JSON), Local file (JSON) | demo |  |
 | JSON source URL | `url` | string | — |  |
@@ -35,6 +36,8 @@ States are reported by your configured source or entered manually. This plugin d
 | Time per page · seconds | `rotationSeconds` | integer; min 5; max 600 | 20 |  |
 | Show page controls | `showControls` | boolean | true |  |
 | Items per page | `pageSize` | integer; min 0; max 30 | 0 | 0 fits the panel height. Automatic pages also work on screens without touch. |
+| Store successful reads locally across restarts (requires staleMs) | `persistLastGood` | boolean | false |  |
+| Maximum age of updatedAt in ms (0 disables) | `maxAgeMs` | integer; min 0; max 86400000 | 0 |  |
 
 ## Panel overrides
 

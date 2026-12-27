@@ -1,7 +1,7 @@
 {
   "name": "Spotify Player",
-  "description": "Show Spotify playback from the local player CLI or JSON. Choose artwork, device labels and playback controls.",
-  "version": "1.3.0",
+  "description": "Show Spotify playback or tap a tiny tile to open a full-screen remote with playlists and controls for one Spotify Connect speaker.",
+  "version": "1.4.0",
   "license": "MIT",
   "category": "Display plugins",
   "defaultConfig": {
@@ -22,6 +22,7 @@
         "title": "Data source",
         "enum": [
           "demo",
+          "spotify-connect",
           "spotify-player",
           "http-json",
           "file-json"
@@ -30,7 +31,8 @@
           "demo": "Sample data",
           "spotify-player": "Spotify player",
           "http-json": "Web endpoint (JSON)",
-          "file-json": "Local file (JSON)"
+          "file-json": "Local file (JSON)",
+          "spotify-connect": "Spotify Connect · one speaker"
         },
         "description": "Choose where this copy gets its data. Sample data lets you try the display before connecting a service.",
         "group": "Data source"
@@ -43,7 +45,7 @@
       },
       "cacheMs": {
         "type": "integer",
-        "title": "Response cache \u00b7 milliseconds",
+        "title": "Response cache · milliseconds",
         "minimum": 0,
         "maximum": 3600000,
         "advanced": true,
@@ -52,7 +54,7 @@
       },
       "timeoutMs": {
         "type": "integer",
-        "title": "Request timeout \u00b7 milliseconds",
+        "title": "Request timeout · milliseconds",
         "minimum": 500,
         "maximum": 120000,
         "advanced": true,
@@ -132,13 +134,30 @@
       },
       "deviceName": {
         "type": "string",
-        "title": "Default speaker name",
+        "title": "Spotify Connect speaker name",
         "showWhen": {
           "provider": [
-            "spotify-player"
+            "spotify-connect",
+            "demo"
           ]
         },
-        "group": "Data source"
+        "group": "Data source",
+        "maxLength": 100,
+        "description": "Enter the exact name shown by Spotify, such as Living Room. Playback must already be on that speaker."
+      },
+      "view": {
+        "type": "string",
+        "title": "Player layout",
+        "enum": [
+          "player",
+          "remote"
+        ],
+        "enumLabels": {
+          "player": "Standard player",
+          "remote": "Touch remote"
+        },
+        "description": "Tap a small now-playing tile to open controls and playlists. Use sample data or Spotify Connect.",
+        "group": "Display"
       },
       "showControls": {
         "type": "boolean",
@@ -160,7 +179,7 @@
       },
       "refreshSeconds": {
         "type": "integer",
-        "title": "Check for updates \u00b7 seconds",
+        "title": "Check for updates · seconds",
         "minimum": 5,
         "maximum": 3600,
         "default": 30,
@@ -178,6 +197,20 @@
         "description": "Default heading on the display. A screen panel can override it.",
         "group": "Display"
       },
+      "view": {
+        "type": "string",
+        "title": "Player layout",
+        "enum": [
+          "player",
+          "remote"
+        ],
+        "enumLabels": {
+          "player": "Standard player",
+          "remote": "Touch remote"
+        },
+        "description": "Tap a small now-playing tile to open controls and playlists. Use sample data or Spotify Connect.",
+        "group": "Display"
+      },
       "showControls": {
         "type": "boolean",
         "title": "Show playback controls",
@@ -198,7 +231,7 @@
       },
       "refreshSeconds": {
         "type": "integer",
-        "title": "Check for updates \u00b7 seconds",
+        "title": "Check for updates · seconds",
         "minimum": 5,
         "maximum": 3600,
         "default": 30,
@@ -206,5 +239,6 @@
         "group": "Updates"
       }
     }
-  }
+  },
+  "displayNotes": "For a small touchscreen, choose **Touch remote** and leave the panel tap action empty. Try **Sample data** first. For a real speaker, follow the [Spotify Connect remote guide](../../docs/SPOTIFY-REMOTE.md)."
 }
